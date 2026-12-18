@@ -1,0 +1,236 @@
+package dev.realmframework.core.http;
+
+import dev.realmframework.core.HttpMethod;
+import dev.realmframework.core.RealmDispute;
+import dev.realmframework.core.diagnostics.DiagnosticCodes;
+import dev.realmframework.core.diagnostics.RealmDiagnostic;
+import dev.realmframework.core.diagnostics.Severity;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * A single {@code @RoyalDecree} route: parsed path pattern, bound method, and parameter plan.
+ */
+public final class Route {
+
+    public record Segment(boolean variable, String value) {
+    }
+
+    private final HttpMethod httpMethod;
+    private final String pathPattern;
+    private final List<Segment> segments;
+    private final List<String> variableNames;
+    private final Object beanInstance;
+    private final Method method;
+    private final Class<?>[] parameterTypes;
+    private final int bodyParamIndex;
+
+    private Route(HttpMethod httpMethod, String pathPattern, List<Segment> segments,
+                  List<String> variableNames, Object beanInstance, Method method,
+                  Class<?>[] parameterTypes, int bodyParamIndex) {
+        this.httpMethod = httpMethod;
+        this.pathPattern = pathPattern;
+        this.segments = segments;
+        this.variableNames = variableNames;
+        this.beanInstance = beanInstance;
+        this.method = method;
+        this.parameterTypes = parameterTypes;
+        this.bodyParamIndex = bodyParamIndex;
+    }
+
+    public static Route create(HttpMethod httpMethod, String path, Object beanInstance, Method method) {
+        if (Modifier.isStatic(method.getModifiers())) {
+            throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
+                    + method.getName() + "() must not be static.");
+        }
+        List<Segment> segments = parsePattern(path, method);
+        List<String> variableNames = new ArrayList<>();
+        for (Segment segment : segments) {
+            if (segment.variable()) {
+                variableNames.add(segment.value());
+            }
+        }
+        Class<?>[] parameterTypes = method.getParameterTypes();
+        int pathParamCount = variableNames.size();
+        int bodyParamIndex = -1;
+        boolean bodyCapable = httpMethod == HttpMethod.POST || httpMethod == HttpMethod.PUT;
+        if (bodyCapable) {
+            if (parameterTypes.length == pathParamCount + 1) {
+                bodyParamIndex = pathParamCount;
+            } else if (parameterTypes.length != pathParamCount) {
+                throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
+                        + method.getName() + "() declares " + parameterTypes.length + " parameter(s), but path '"
+                        + path + "' has " + pathParamCount + " variable(s) and " + httpMethod
+                        + " may bind at most one JSON body parameter.");
+            }
+        } else if (parameterTypes.length != pathParamCount) {
+            throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
+                    + method.getName() + "() declares " + parameterTypes.length + " parameter(s), but path '"
+                    + path + "' has " + pathParamCount + " variable(s) and " + httpMethod
+                    + " does not bind a request body.");
+        }
+        for (int i = 0; i < pathParamCount; i++) {
+            if (!isSupportedPathType(parameterTypes[i])) {
+                throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
+                        + method.getName() + "() uses unsupported path parameter type "
+                        + parameterTypes[i].getName() + " for variable '{" + variableNames.get(i)
+                        + "}'. Supported: String, int/Integer, long/Long, double/Double, boolean/Boolean, UUID.");
+            }
+        }
+        try {
+            method.setAccessible(true);
+        } catch (RuntimeException ignored) {
+            // Public methods on public classes do not need it.
+        }
+        return new Route(httpMethod, path, List.copyOf(segments), List.copyOf(variableNames),
+                beanInstance, method, parameterTypes, bodyParamIndex);
+    }
+
+    public HttpMethod httpMethod() {
+        return httpMethod;
+    }
+
+    public String pathPattern() {
+        return pathPattern;
+    }
+
+    public Object beanInstance() {
+        return beanInstance;
+    }
+
+    public Method method() {
+        return method;
+    }
+
+    public Class<?>[] parameterTypes() {
+        return parameterTypes;
+    }
+
+    public List<String> variableNames() {
+        return variableNames;
+    }
+
+    List<Segment> segments() {
+        return segments;
+    }
+
+    public int bodyParamIndex() {
+        return bodyParamIndex;
+    }
+
+    boolean matches(String[] requestSegments, Map<String, String> outVariables) {
+        if (requestSegments.length != segments.size()) {
+            return false;
+        }
+        for (int i = 0; i < segments.size(); i++) {
+            Segment segment = segments.get(i);
+            String value = requestSegments[i];
+            if (segment.variable()) {
+                if (value.isEmpty()) {
+                    return false;
+                }
+                outVariables.put(segment.value(), value);
+            } else if (!segment.value().equals(value)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static boolean isSupportedPathType(Class<?> type) {
+        return type == String.class
+                || type == int.class || type == Integer.class
+                || type == long.class || type == Long.class
+                || type == double.class || type == Double.class
+                || type == boolean.class || type == Boolean.class
+                || type == UUID.class;
+    }
+
+    static Object convertPathValue(String raw, Class<?> type, String variableName) {
+        if (type == String.class) {
+            return raw;
+        }
+        try {
+            if (type == int.class || type == Integer.class) {
+                return Integer.parseInt(raw);
+            }
+            if (type == long.class || type == Long.class) {
+                return Long.parseLong(raw);
+            }
+            if (type == double.class || type == Double.class) {
+                return Double.parseDouble(raw);
+            }
+            if (type == boolean.class || type == Boolean.class) {
+                if ("true".equalsIgnoreCase(raw)) {
+                    return Boolean.TRUE;
+                }
+                if ("false".equalsIgnoreCase(raw)) {
+                    return Boolean.FALSE;
+                }
+                throw new IllegalArgumentException("expected 'true' or 'false'");
+            }
+            if (type == UUID.class) {
+                return UUID.fromString(raw);
+            }
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException("cannot convert '" + raw + "' to " + type.getSimpleName()
+                    + ": " + e.getMessage(), e);
+        }
+        throw new IllegalArgumentException("unsupported path parameter type " + type.getName());
+    }
+
+    static RealmDispute configError(String technical) {
+        return new RealmDispute(new RealmDiagnostic(
+                DiagnosticCodes.HTTP_ROUTE_CONFIG,
+                Severity.ERROR,
+                technical,
+                "A Royal Decree was written in a form the Royal Court cannot proclaim.",
+                "Fix the @RoyalDecree declaration (path syntax, parameter count, or parameter types) and start again."));
+    }
+
+    private static List<Segment> parsePattern(String path, Method method) {
+        String owner = method.getDeclaringClass().getName() + "#" + method.getName() + "()";
+        if (path == null || path.isEmpty() || path.charAt(0) != '/') {
+            throw configError("@RoyalDecree on " + owner + " has invalid path '" + path
+                    + "': the path must start with '/'.");
+        }
+        List<Segment> result = new ArrayList<>();
+        if (path.equals("/")) {
+            return result;
+        }
+        String[] parts = path.substring(1).split("/", -1);
+        Set<String> seenVariables = new HashSet<>();
+        for (String part : parts) {
+            if (part.isEmpty()) {
+                throw configError("@RoyalDecree on " + owner + " has invalid path '" + path
+                        + "': empty path segments are not allowed.");
+            }
+            if (part.indexOf('{') >= 0 || part.indexOf('}') >= 0) {
+                if (!part.startsWith("{") || !part.endsWith("}") || part.length() <= 2) {
+                    throw configError("@RoyalDecree on " + owner + " has invalid path segment '" + part
+                            + "' in '" + path + "': variables must occupy a whole segment like '{id}'.");
+                }
+                String name = part.substring(1, part.length() - 1);
+                if (!name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                    throw configError("@RoyalDecree on " + owner + " has invalid path variable name '{" + name
+                            + "}' in '" + path + "'.");
+                }
+                if (!seenVariables.add(name)) {
+                    throw configError("@RoyalDecree on " + owner + " repeats path variable '{" + name
+                            + "}' in '" + path + "'.");
+                }
+                result.add(new Segment(true, name));
+            } else {
+                result.add(new Segment(false, part));
+            }
+        }
+        return result;
+    }
+}

@@ -1,0 +1,30 @@
+package dev.realmframework.core.diagnostics;
+
+/**
+ * Greppable diagnostic codes. Keep them stable; tests and users grep for them.
+ */
+public final class DiagnosticCodes {
+
+    public static final String CFG_INVALID_KINGDOM = "REALM-CFG-001";
+    public static final String CFG_INVALID_PROBABILITY = "REALM-CFG-002";
+
+    public static final String DI_MISSING_BEAN = "REALM-DI-001";
+    public static final String DI_AMBIGUOUS_BEAN = "REALM-DI-002";
+    public static final String DI_CIRCULAR_DEPENDENCY = "REALM-DI-003";
+    public static final String DI_UNSUPPORTED_CONSTRUCTOR = "REALM-DI-004";
+    public static final String DI_CONSTRUCTION_FAILED = "REALM-DI-005";
+
+    public static final String CAL_SEALED_GUILD = "REALM-CAL-001";
+    public static final String CAL_PROXY_FAILED = "REALM-CAL-003";
+    public static final String CAL_DRAGON_ATTACK = "REALM-CAL-002";
+
+    public static final String HTTP_BAD_REQUEST = "REALM-HTTP-001";
+    public static final String HTTP_NOT_FOUND = "REALM-HTTP-002";
+    public static final String HTTP_METHOD_NOT_ALLOWED = "REALM-HTTP-003";
+    public static final String HTTP_INTERNAL_ERROR = "REALM-HTTP-004";
+    public static final String HTTP_ROUTE_CONFIG = "REALM-HTTP-005";
+    public static final String HTTP_BIND_FAILED = "REALM-HTTP-006";
+
+    private DiagnosticCodes() {
+    }
+}

@@ -1,0 +1,143 @@
+# The Road of the Realm
+
+> A framework for kingdoms under siege.
+
+Realm is a small Java framework for building backend applications as kingdoms — where
+services are guilds, controllers are royal decrees, and disasters are always possible.
+
+It is a legitimate technical foundation with a medieval personality. The theme is not a
+gadget: it is how the framework explains itself, and how it makes failure injection
+something you design with rather than fear.
+
+---
+
+## What it aims to be
+
+- **A backend framework you can learn in an afternoon.** Applications are `@Kingdom`
+  classes; services are `@Guild` classes; routes are `@RoyalDecree` methods.
+- **Chaos-first.** A separate Calamities module can put any guild under siege — with
+  seeded, reproducible failures, configurable severity and a full ledger of every
+  decision.
+- **Honest about failure.** Problems come with a diagnostic code, a technical cause and
+  a remedy, rendered by **The Royal Advisor** in the voice of the component that
+  reported them.
+- **Small on purpose.** Not a Spring clone. It does a few things well.
+
+### The institutions
+
+| Technical concept | In the Realm |
+|---|---|
+| Application | Kingdom |
+| Controller | Royal Decree |
+| Service | Guild |
+| Repository | Royal Archives |
+| Dependency injection | Royal Appointment |
+| Middleware | Royal Guard |
+| Event bus | Town Crier |
+| Scheduled jobs | Royal Calendar |
+| Configuration | Royal Edicts |
+| Exception | Royal Dispute |
+| Diagnostics | The Royal Advisor |
+
+### The Calamities
+
+| Calamity | What it does |
+|---|---|
+| Dragon Attack | The guild goes dark for a window, then recovers (M0: deterministic per-call disruption mapped to HTTP 503) |
+| Plague | Adds latency |
+| Peasant Rebellion | Random per-call failures |
+| Famine | Bounded capacity — queue, then refuse |
+| Bandit Raid | A dependency edge fails (the road between two guilds) |
+| Winter Is Coming | Gradual degradation the longer the kingdom stands |
+| The King's Madness | A seeded meta-calamity that picks unpredictably |
+
+---
+
+## The road
+
+Status: **M0 — The Proclamation is complete (walking skeleton). M1 is next.**
+
+### M0 — The Proclamation ✅
+A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
+the banner. Purpose: prove the annotation API and the interception seam early.
+
+Shipped:
+- Gradle 9 multi-module build with version catalog and Java 25 toolchain.
+- `Realm.establish(Kingdom.class)` returning an `AutoCloseable` `RealmHandle`.
+- ClassGraph-backed `ClassScanner` (package of `@Kingdom`, or `@Kingdom(scan = ...)`).
+- Constructor-only singleton DI for `@Guild` beans, with fail-fast diagnostics for
+  missing beans, ambiguous candidates and dependency cycles.
+- ByteBuddy delegate-to-instance subclass proxies at the chaos seam
+  (`Interception` / `Invocation`), with `REALM-CAL-001` for final Guilds/methods.
+- JDK `HttpServer` behind an `HttpTransport` seam on virtual threads; `@RoyalDecree`
+  routing with `{var}` segments, JSON bodies for POST/PUT, JSON responses, 400/404/405/500.
+- Dragon Attack (the first calamity): seeded, reproducible decisions; `X-Realm-Seed` and
+  `X-Realm-Calamity: DRAGON_ATTACK` headers; 503 when it strikes.
+- Startup banner with `realm.banner=VERBOSE|QUIET|OFF`, and the example kingdom
+  `examples/kingdom-treasury`.
+- Unit + integration tests, including clean shutdown with no leaked threads.
+
+Exit criteria met:
+- Same seed → same calamity decisions, proven by a test.
+- A `@Guild` with no interface is intercepted successfully.
+- `handle.close()` terminates every thread.
+- A `final` guild yields `REALM-CAL-001` with a remedy, not a `VerifyError`.
+- Someone else can clone and run it in under five minutes.
+
+### M1 — The Founding
+The real container: constructor injection, singleton and prototype scopes, bean names,
+one qualifier, fail-fast circular dependency detection, lifecycle hooks, YAML
+configuration with env overrides and profiles, a testable clock, diagnostics, and a
+JUnit 5 test harness.
+
+### M2 — The Royal Court
+HTTP: an abstracted embedded server (JDK `HttpServer` first), routing with path
+variables and query parameters, JSON bodies, correct status codes, and exception
+mapping that carries diagnostic codes.
+
+### M3 — The Guilds
+The Town Crier (sync and async events), the Royal Calendar (fixed-rate and fixed-delay
+jobs), and Royal Archives (repository abstractions with an in-memory implementation).
+
+### M4 — The Calamities
+The chaos engine: all seven calamities, per-guild and per-method targeting via
+`@UnderSiege`, severity scaling, seeded reproducibility, safety rails, and the calamity
+ledger.
+
+### M5 — The Royal Guard
+Request validation, health, metrics, filters — and, after 0.1.0, authentication and
+authorization.
+
+### M6 — The Coronation
+Documentation, architecture decision records, a 15-minute quickstart and the sample
+kingdom. Tag `0.1.0`: *a stranger can clone the repo and have a themed API with chaos
+running in under 15 minutes.*
+
+Later, beyond 0.1.0: authentication and authorization, cron scheduling, a SQL archives
+implementation, and alternative HTTP transports.
+
+---
+
+## What the Realm will not do
+
+Field injection · JPMS · reactive types · an ORM · transaction management · hot reload ·
+an annotation processor · HTTP/2 · its own TLS stack · a Spring-compatible API.
+
+---
+
+## The modules
+
+```
+realm-core          bootstrap · scanning · DI · config · clock · diagnostics
+realm-court         transport · routing · codec · error mapping
+realm-guilds        services · town crier · calendar · archives
+realm-guard         filters · validation · auth · metrics · health
+realm-calamities    engine · behaviours · ledger
+realm-test          JUnit 5 harness · fake clock · seed control
+examples/           kingdom-treasury · kingdom-siege-demo
+```
+
+M0 keeps everything in `realm-core` with a deliberately thin walking-skeleton
+implementation; the module split arrives as the milestones that own those pieces land.
+`realm-calamities` will depend on `realm-core` only. Modules meet at a small set of
+interfaces, and the boundaries are enforced in tests.
