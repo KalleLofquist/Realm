@@ -68,10 +68,11 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
   (`sun.misc.Unsafe.allocateInstance`), so constructor side effects happen exactly once,
   on the real instance. The generated type is loaded with
   `ClassLoadingStrategy.Default.WRAPPER`, which requires no `--add-opens`.
-- If a Guild cannot be intercepted — final class, final/static/non-public `@UnderSiege`
-  method, non-public class, no public constructor — startup does **not** fail and no
-  `VerifyError` is thrown. The container emits diagnostic **`REALM-CAL-001`** through the
-  Royal Advisor and continues with the unwrapped real instance.
+- If a Guild cannot be intercepted — final or non-public Guild class, no public constructor,
+  a `public final` / package-private / protected instance method, or a `private` method
+  explicitly annotated `@UnderSiege` — startup does **not** fail and no `VerifyError` is
+  thrown. Static methods are ignored and never intercepted. The container emits diagnostic
+  **`REALM-CAL-001`** through the Royal Advisor and continues with the unwrapped real instance.
 
 ## Consequences
 

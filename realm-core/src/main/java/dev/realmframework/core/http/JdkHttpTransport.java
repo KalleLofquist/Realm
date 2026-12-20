@@ -30,8 +30,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * JDK {@code com.sun.net.httpserver.HttpServer} transport on a virtual-thread executor. The seed
- * is only used to stamp {@code X-Realm-Seed} on the transport-level fallback 500 (when the request
- * cannot reach the dispatcher).
+ * is only used to stamp {@code X-Realm-Seed} on the transport-level fallback 500 returned when
+ * handling fails before the dispatcher produces a response (including when the installed handler
+ * itself throws).
  */
 public final class JdkHttpTransport implements HttpTransport {
 
