@@ -41,8 +41,8 @@ class DiagnosticsTest {
         String output = buffer.toString(StandardCharsets.UTF_8);
         assertTrue(output.contains(code(total - 1)),
                 "the last overflowing diagnostic must still be printed");
-        assertTrue(output.lines().count() >= total,
-                "every diagnostic including overflow must be printed; lines=" + output.lines().count());
+        assertEquals(total, output.lines().count(),
+                "every diagnostic including overflow must be printed as its own line");
     }
 
     @Test
@@ -72,8 +72,8 @@ class DiagnosticsTest {
             }
         } finally {
             executor.shutdownNow();
-            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS), "executor must terminate");
         }
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS), "executor must terminate");
 
         assertEquals(0, failures.get(), "concurrent emit must not throw");
         assertEquals(Diagnostics.MAX_RECORDED, diagnostics.recorded().size(),

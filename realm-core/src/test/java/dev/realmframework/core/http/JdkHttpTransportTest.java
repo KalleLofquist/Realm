@@ -86,7 +86,7 @@ class JdkHttpTransportTest {
 
     @Test
     void throwingHandlerReturns500WithSeedHeader() throws Exception {
-        JdkHttpTransport transport = new JdkHttpTransport(0, 42);
+        JdkHttpTransport transport = new JdkHttpTransport(0, 1234);
         try {
             transport.handler(request -> {
                 throw new RuntimeException("handler boom");
@@ -103,8 +103,8 @@ class JdkHttpTransportTest {
                             .build(),
                     BodyHandlers.ofString(StandardCharsets.UTF_8));
             assertEquals(500, response.statusCode());
-            assertEquals("42", response.headers().firstValue("X-Realm-Seed").orElse(null),
-                    "transport fallback 500 must carry X-Realm-Seed");
+            assertEquals("1234", response.headers().firstValue("X-Realm-Seed").orElse(null),
+                    "transport fallback 500 must carry X-Realm-Seed from the constructor seed");
             assertTrue(response.body().contains("REALM-HTTP-004"), response.body());
         } finally {
             transport.close();

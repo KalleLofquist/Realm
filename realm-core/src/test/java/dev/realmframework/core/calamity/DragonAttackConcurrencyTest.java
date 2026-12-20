@@ -5,16 +5,20 @@ import dev.realmframework.core.Invocation;
 import dev.realmframework.fixtures.treasury.TreasuryFixtureGuild;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -37,12 +41,14 @@ class DragonAttackConcurrencyTest {
                 SEED, PROBABILITY, TreasuryFixtureGuild.class, "Treasury Fixture Guild",
                 TerminalInterception.INSTANCE);
 
+        int perThread = CALLS / THREADS;
+        assertEquals(CALLS, THREADS * perThread, "thread split must cover every call without truncation");
+
         AtomicInteger hits = new AtomicInteger();
         AtomicInteger unexpected = new AtomicInteger();
         ExecutorService executor = Executors.newFixedThreadPool(THREADS);
         List<Future<?>> futures = new ArrayList<>();
         try {
-            int perThread = CALLS / THREADS;
             for (int t = 0; t < THREADS; t++) {
                 futures.add(executor.submit(() -> {
                     for (int i = 0; i < perThread; i++) {
@@ -61,8 +67,8 @@ class DragonAttackConcurrencyTest {
             }
         } finally {
             executor.shutdownNow();
-            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS), "executor must terminate");
         }
+        assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS), "executor must terminate");
 
         assertEquals(0, unexpected.get(), "only DragonAttackException may be thrown");
         String signature = DragonAttack.signatureOf(method);
@@ -76,5 +82,15 @@ class DragonAttackConcurrencyTest {
                 "probability 0.5 over " + CALLS + " calls must produce both hits and misses");
         assertEquals(expected, hits.get(),
                 "concurrent calls must use indices 0..N-1 exactly once and hit the same count");
+
+        Field countersField = DragonAttackInterceptor.class.getDeclaredField("callCounters");
+        countersField.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        ConcurrentMap<String, AtomicLong> counters =
+                (ConcurrentMap<String, AtomicLong>) countersField.get(interceptor);
+        assertEquals(1, counters.size(), "only one method signature must have been counted");
+        AtomicLong counter = counters.get(signature);
+        assertNotNull(counter, "a call counter for " + signature + " must exist");
+        assertEquals(CALLS, counter.get(), "exactly CALLS indices must have been handed out");
     }
 }
