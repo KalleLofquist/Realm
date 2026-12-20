@@ -20,6 +20,9 @@ the internals.
 .\gradlew.bat --offline :realm-core:test --tests "dev.realmframework.core.http.*"
 ```
 
+- `--offline` assumes a warm Gradle dependency cache. On a fresh clone run
+  `.\gradlew.bat build` once without `--offline` so Gradle can download dependencies.
+
 - **JDK 25 is required.** Gradle's toolchain resolves it (Foojay resolver in
   `settings.gradle.kts`). Never add machine-specific paths such as
   `org.gradle.java.installations.paths` to the project `gradle.properties`; keep local
@@ -37,7 +40,8 @@ the internals.
   `examples/kingdom-treasury`. The module split (`realm-court`, `realm-calamities`, ...)
   lands with the milestones that own those pieces.
 - Public API annotations/types: `@Kingdom`, `@Guild`, `@RoyalDecree`, `@UnderSiege`,
-  `Calamity`, `Realm`, `RealmHandle`, `Interception`, `Invocation`.
+  `Calamity`, `Banner`, `HttpMethod`, `Realm`, `RealmHandle`, `RealmDispute`,
+  `DragonAttackException`, `Interception`, `Invocation`.
 - Keep the medieval vocabulary in names, diagnostics and messages; technical names in
   `technical()` fields and cause lines.
 
