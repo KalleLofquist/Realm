@@ -68,9 +68,12 @@ Shipped:
 - Constructor-only singleton DI for `@Guild` beans, with fail-fast diagnostics for
   missing beans, ambiguous candidates and dependency cycles.
 - ByteBuddy delegate-to-instance subclass proxies at the chaos seam
-  (`Interception` / `Invocation`), with `REALM-CAL-001` for final Guilds/methods.
+  (`Interception` / `Invocation`), with `REALM-CAL-001` for Guilds that cannot be proxied
+  safely (final/non-public class, no public constructor, or non-overridable method) and
+  `Object` contract methods bypassing the chain.
 - JDK `HttpServer` behind an `HttpTransport` seam on virtual threads; `@RoyalDecree`
-  routing with `{var}` segments, JSON bodies for POST/PUT, JSON responses, 400/404/405/500.
+  routing with `{var}` segments and per-segment percent-decoding, JSON bodies for POST/PUT,
+  JSON responses, 400/404/405/413/500.
 - Dragon Attack (the first calamity): seeded, reproducible decisions; `X-Realm-Seed` and
   `X-Realm-Calamity: DRAGON_ATTACK` headers; 503 when it strikes.
 - Startup banner with `realm.banner=VERBOSE|QUIET|OFF`, and the example kingdom
