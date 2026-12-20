@@ -109,8 +109,8 @@ $env:JAVA_TOOL_OPTIONS = "-Drealm.calamities.dragon-attack.probability=1.0"  # a
 |---|---|---|
 | `Realm.builder().seed(long)` | `42` | Seed of fate for calamities; echoed in `X-Realm-Seed`. |
 | `Realm.builder().port(int)` | `0` | Listen port. `0` binds an ephemeral port (use `handle.port()`). |
-| `Realm.builder().banner(Banner)` | system property / `VERBOSE` | `VERBOSE`, `QUIET` (log lines only) or `OFF`. |
-| `-Drealm.banner=VERBOSE\|QUIET\|OFF` | `VERBOSE` | Banner mode when the builder does not set one. |
+| `Realm.builder().banner(Banner)` | `realm.banner` property, else console-dependent | `VERBOSE`, `QUIET` (log lines only) or `OFF`. |
+| `-Drealm.banner=VERBOSE\|QUIET\|OFF` | `VERBOSE` with a console, `QUIET` without; invalid values fall back to `VERBOSE` | Banner mode when the builder does not set one. |
 | `-Drealm.calamities.dragon-attack.probability=0.05` | `0.05` | Per-call dragon probability, `0.0`–`1.0`. |
 
 ```java
@@ -170,8 +170,11 @@ M0 rules of the road:
   `boolean`/`Boolean`, `UUID`). For `POST`/`PUT`, one extra parameter is bound from the
   JSON body with Jackson. Return values are serialized to JSON; `void` returns `204`.
 - **Status codes:** `200`/`204` success, `400` malformed JSON or bad path parameter,
-  `404` unknown path, `405` wrong method (with `Allow`), `500` unhandled exception,
-  `503` + `X-Realm-Calamity` when a dragon strikes.
+  `404` unknown path, `405` wrong method (with `Allow`), `413` request body over 1 MiB
+  (`REALM-HTTP-007`), `500` unhandled exception, `503` + `X-Realm-Calamity` when a dragon strikes.
+- **Besieged Guilds:** an unannotated `private` helper method on a besieged Guild is allowed
+  (it runs on the real target through the intercepted public entry point). `private @UnderSiege`,
+  package-private/protected, and `final` methods cannot be intercepted and yield `REALM-CAL-001`.
 - **Unknown methods / statuses:** exact paths and `{var}` segments only. No query
   binding, validation, filters, auth, etc. yet — those are later milestones.
 
@@ -194,6 +197,7 @@ delivered by the Royal Advisor. Examples from M0:
 | `REALM-CAL-002` | Dragon attack (HTTP 503) |
 | `REALM-CFG-001` / `002` | Invalid `@Kingdom` setup / invalid dragon probability property |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config, bind failure |
+| `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
 
 Example (`REALM-CAL-001`):
 
@@ -219,7 +223,10 @@ The tests cover:
 - HTTP integration on port 0 (`java.net.http.HttpClient`): 200 JSON + `X-Realm-Seed`,
   400/404/405, dragon 503 + `X-Realm-Calamity: DRAGON_ATTACK`,
 - `close()` releasing the port and leaving no non-daemon threads,
-- banner shape and `realm.banner` modes.
+- banner shape and `realm.banner` modes,
+- private helper methods on besieged Guilds vs `private @UnderSiege` → `REALM-CAL-001`,
+- concurrent dragon calls (each per-method index used exactly once) and the diagnostic record cap,
+- percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
 
 ## Project layout
 

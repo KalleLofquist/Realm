@@ -11,6 +11,9 @@ import java.util.List;
 
 /**
  * {@link ClassScanner} backed by ClassGraph. Does not hand-roll bytecode location.
+ *
+ * <p>Scans the given package and its subpackages. In M0, classes that fail to load are logged
+ * to stderr (there is no {@code Diagnostics} reference at scan time) and skipped.
  */
 public final class ClassGraphScanner implements ClassScanner {
 

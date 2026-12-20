@@ -9,8 +9,8 @@ import java.util.List;
 public interface ClassScanner {
 
     /**
-     * Returns every loadable class found in the given package (including subpackages), sorted by
-     * name. Framework internals, {@code java.*} and {@code jdk.*} are excluded by implementations.
+     * Returns every loadable class in the given package and its subpackages, sorted by name.
+     * Callers pass the user package(s) to scan.
      */
     List<Class<?>> scan(String basePackage);
 }
