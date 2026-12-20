@@ -174,7 +174,7 @@ M0 rules of the road:
   (`REALM-HTTP-007`), `500` unhandled exception, `503` + `X-Realm-Calamity` when a dragon strikes.
 - **Besieged Guilds:** an unannotated `private` helper method on a besieged Guild is allowed
   (it runs on the real target through the intercepted public entry point). `private @UnderSiege`,
-  package-private/protected, and `final` methods cannot be intercepted and yield `REALM-CAL-001`.
+  package-private/protected, and `public final` methods cannot be intercepted and yield `REALM-CAL-001`.
 - **Unknown methods / statuses:** exact paths and `{var}` segments only. No query
   binding, validation, filters, auth, etc. yet — those are later milestones.
 
@@ -193,7 +193,7 @@ delivered by the Royal Advisor. Examples from M0:
 | `REALM-DI-001` | No `@Guild` bean for a dependency type |
 | `REALM-DI-002` | Multiple `@Guild` candidates for a dependency type |
 | `REALM-DI-003` | Circular dependency (rendered as `A -> B -> C -> A`) |
-| `REALM-CAL-001` | Final/unproxyable Guild — emitted as a warning, startup continues unwrapped |
+| `REALM-CAL-001` | Unproxyable Guild (final/non-public class, sealed method) — emitted as a warning, startup continues unwrapped |
 | `REALM-CAL-002` | Dragon attack (HTTP 503) |
 | `REALM-CFG-001` / `002` | Invalid `@Kingdom` setup / invalid dragon probability property |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config, bind failure |
@@ -204,7 +204,7 @@ Example (`REALM-CAL-001`):
 ```
 [REALM-CAL-001] [WARN] The Royal Advisor speaks: "This Guild is sealed by royal decree and cannot be observed by the King's spies... The realm stands, but no calamity will reach its methods."
     Cause: Guild class com.example.SealedGuild is final and cannot be subclassed by the King's spies.
-    Remedy: Remove 'final' from the Guild class or the besieged method (and give it a public constructor) so the King's spies can wrap it. Startup continues without interception for this Guild.
+    Remedy: Make the Guild class public and non-final with a public constructor, make externally reachable instance methods public and non-final (unannotated private helpers are allowed), or remove @UnderSiege from it. Startup continues without interception for this Guild.
 ```
 
 ## Build and test
@@ -219,12 +219,12 @@ The tests cover:
 - deterministic dragon decisions (same seed → same sequence; different seeds differ),
 - ByteBuddy proxy transparency, assignability and type caching,
 - DI wiring, cycle, missing-bean and ambiguity failures,
-- `final` Guild / `final` method → `REALM-CAL-001` with startup still succeeding,
+- `final` Guild / `public final`, package-private, protected or `private @UnderSiege` method → `REALM-CAL-001` with startup still succeeding,
 - HTTP integration on port 0 (`java.net.http.HttpClient`): 200 JSON + `X-Realm-Seed`,
   400/404/405, dragon 503 + `X-Realm-Calamity: DRAGON_ATTACK`,
 - `close()` releasing the port and leaving no non-daemon threads,
 - banner shape and `realm.banner` modes,
-- private helper methods on besieged Guilds vs `private @UnderSiege` → `REALM-CAL-001`,
+- unannotated private helpers on besieged Guilds are allowed; `private @UnderSiege` → `REALM-CAL-001`,
 - concurrent dragon calls (each per-method index used exactly once) and the diagnostic record cap,
 - percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
 
@@ -254,5 +254,5 @@ dev.realmframework.core.internal   RealmRuntime (handle implementation)
 ```
 
 Read [`docs/adr/0001-interception-seam.md`](docs/adr/0001-interception-seam.md) for the
-interception design and its limitations (final classes, self-invocation, private
-methods).
+interception design and its limitations (final/non-public classes and methods,
+self-invocation, private `@UnderSiege` methods).

@@ -63,9 +63,10 @@ public final class UnderSiegeInspector {
      * technical reason suitable for a REALM-CAL-001 diagnostic.
      *
      * <p>ByteBuddy generates a subclass and can only override {@code public}, non-{@code final},
-     * non-{@code static} methods. A non-public or {@code final} instance method outside that set
-     * would execute on the proxy shell allocated with {@code Unsafe.allocateInstance}, whose fields
-     * are never initialised, producing silent wrong-state bugs. Such methods are rejected.
+     * non-{@code static} methods. A non-public (other than an unannotated {@code private} helper)
+     * or {@code final} instance method outside that set would execute on the proxy shell allocated
+     * with {@code Unsafe.allocateInstance}, whose fields are never initialised, producing silent
+     * wrong-state bugs. Such methods are rejected.
      *
      * <p>Unannotated {@code private} helper methods are allowed: they cannot be called from
      * outside the class and, when reached through an intercepted public entry point, execute on

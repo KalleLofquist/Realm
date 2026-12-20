@@ -87,12 +87,15 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
 
 ### Limitations and trade-offs
 
-- **Final classes cannot be proxied.** `final` prevents subclassing; reported as
-  `REALM-CAL-001`. Same for `final` methods, non-public classes, non-public methods, and any
-  Guild with a non-public non-overridable instance method. The stricter check (B1 fix) rejects
-  any Guild whose method hierarchy contains a method that ByteBuddy cannot override — that method
-  would execute on the uninitialised proxy shell and silently return wrong state. The remedy is
-  to make all instance methods `public` and non-`final` (or remove `@UnderSiege`).
+- **Some Guild shapes cannot be proxied.** A Guild is rejected with `REALM-CAL-001` (and left
+  unwrapped) when the Guild class is `final` or non-public, has no public constructor, or when
+  its method hierarchy contains a `public final`, package-private/protected instance method, or
+  a `private` method explicitly annotated `@UnderSiege`. ByteBuddy cannot override those methods
+  (so they could execute on the uninitialised proxy shell and silently return wrong state) or
+  cannot observe a `private @UnderSiege` method at all. Unannotated `private` helper methods ARE
+  allowed: they execute on the real target when reached through an intercepted public entry
+  point. The remedy is to make the class public and non-final with a public constructor and
+  externally reachable instance methods `public` and non-`final` (or remove `@UnderSiege`).
 - **Self-invocation bypasses interception.** If a besieged Guild method calls a sibling
   besieged method via `this`, the call does not go through the proxy, so no calamity
   fires on the inner call. This is the classic subclass-proxy limitation; M1's Advisor
@@ -128,5 +131,13 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
   Object methods are sane, and a Realm boot wraps a concrete `@Guild` with no interface.
 - `SealedGuildTest` — final Guild and final besieged method emit `REALM-CAL-001` and
   startup succeeds unwrapped.
+- `PrivateHelperInterceptionTest` — unannotated private helpers on besieged Guilds are allowed
+  and proxied; a `private @UnderSiege` method emits `REALM-CAL-001` and stays unwrapped.
+- `NonPublicMethodRejectionTest` — package-private and protected instance methods emit
+  `REALM-CAL-001` and leave the Guild unwrapped but usable.
+- `DragonAttackConcurrencyTest` — concurrent calls consume each per-method call index exactly
+  once so the hit count matches the sequential deterministic sequence.
+- `DiagnosticsTest` — diagnostics are capped, overflow is still printed, and concurrent emits
+  never exceed the cap.
 - `HttpIntegrationTest` — end-to-end boot on port 0, HTTP route, dragon → 503, clean
   shutdown with no leaked non-daemon threads.

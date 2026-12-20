@@ -29,7 +29,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * JDK {@code com.sun.net.httpserver.HttpServer} transport on a virtual-thread executor.
+ * JDK {@code com.sun.net.httpserver.HttpServer} transport on a virtual-thread executor. The seed
+ * is only used to stamp {@code X-Realm-Seed} on the transport-level fallback 500 (when the request
+ * cannot reach the dispatcher).
  */
 public final class JdkHttpTransport implements HttpTransport {
 
@@ -47,6 +49,10 @@ public final class JdkHttpTransport implements HttpTransport {
     private ExecutorService executor;
     private volatile int boundPort = -1;
 
+    /**
+     * Creates a transport listening on {@code port} (0 for an ephemeral port) that stamps
+     * {@code seed} on transport-level fallback 500 responses.
+     */
     public JdkHttpTransport(int port, long seed) {
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("Port out of range: " + port);

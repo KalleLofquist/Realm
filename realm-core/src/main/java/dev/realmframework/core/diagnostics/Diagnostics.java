@@ -10,7 +10,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * {@link Advisor}.
  *
  * <p>The recorded list is capped at {@value #MAX_RECORDED} entries to prevent unbounded growth
- * in long-running servers. Once the cap is reached, new entries are still printed, but are not
+ * in long-running servers; the cap is enforced atomically and {@link #emit(RealmDiagnostic)} is
+ * safe to call concurrently. Once the cap is reached, new entries are still printed, but are not
  * added to the recorded list.
  */
 public final class Diagnostics {
