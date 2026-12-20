@@ -14,8 +14,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * from a JVM-wide system property once, at boot, and captured into each interceptor; it is not
  * re-read per request. That makes sequentially booted realms independent, but it also means two
  * boots cannot be configured independently without mutating global state between them, and
- * concurrent boots race on the property. See the report for the implications for
- * {@code maxParallelForks = 1}.
+ * concurrent boots race on the property. This is why the suite runs with
+ * {@code maxParallelForks = 1} and tests restore the property in {@code @AfterEach}.
  */
 class RealmIsolationTest {
 

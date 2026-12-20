@@ -19,15 +19,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for two proxy-seam correctness requirements that were originally flagged as defects.
+ * Tests for two proxy-seam correctness requirements.
  *
  * <p>Requirement 1: when a Guild overrides {@code toString}/{@code hashCode}/{@code equals}, those
- * methods must still bypass the interception chain (S2 fix: detect by name+signature, not by
- * declaring class).
+ * methods must still bypass the interception chain (detected by name+signature, not by declaring
+ * class).
  *
  * <p>Requirement 2: a Guild with a {@code final} method cannot be safely proxied because the
- * final method would execute on the uninitialised proxy shell. The B1 fix rejects such guilds
- * with REALM-CAL-001, leaving them unwrapped and functional.
+ * final method would execute on the uninitialised proxy shell. Such Guilds are rejected with
+ * REALM-CAL-001, leaving them unwrapped and functional.
  */
 class ProxyContractDefectTest {
 
@@ -49,11 +49,11 @@ class ProxyContractDefectTest {
 
             // ...but the Object contract must never be intercepted.
             assertDoesNotThrow(guild::toString,
-                    "DEFECT: overridden toString() is routed through the calamity chain");
+                    "overridden toString() must bypass the calamity chain");
             assertDoesNotThrow(guild::hashCode,
-                    "DEFECT: overridden hashCode() is routed through the calamity chain");
+                    "overridden hashCode() must bypass the calamity chain");
             assertDoesNotThrow(() -> guild.equals(guild),
-                    "DEFECT: overridden equals() is routed through the calamity chain");
+                    "overridden equals() must bypass the calamity chain");
         }
     }
 
@@ -63,10 +63,10 @@ class ProxyContractDefectTest {
         try (RealmHandle handle = Realm.builder().seed(42).banner(Banner.OFF)
                 .establish(FinalHelperKingdom.class)) {
             FinalHelperGuild guild = handle.bean(FinalHelperGuild.class);
-            // B1 fix: a Guild with a final non-public-overridable method cannot be safely proxied.
-            // The container emits REALM-CAL-001 and leaves the guild unwrapped.
+            // A Guild with a final non-overridable method cannot be safely proxied: the container
+            // emits REALM-CAL-001 and leaves the guild unwrapped.
             assertEquals(FinalHelperGuild.class, guild.getClass(),
-                    "Guild with a final method must be left unwrapped by B1 fix");
+                    "Guild with a final method must be left unwrapped");
             assertTrue(handle.diagnostics().recorded().stream()
                             .anyMatch(d -> d.code().equals(dev.realmframework.core.diagnostics.DiagnosticCodes.CAL_SEALED_GUILD)),
                     "a Guild with a final method must produce REALM-CAL-001");

@@ -33,12 +33,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>Same seed → same HTTP 200/503 sequence across two separate boots (exit criterion).</li>
  *   <li>Different seeds (1 vs 999999) → different HTTP sequences (exit criterion).</li>
  *   <li>Empty {@code @Kingdom} (no {@code @Guild} beans) starts on a port and serves 404s.</li>
- *   <li>GET literal route beats GET variable route on the same prefix (S3 fix, GET-only variant).</li>
+ *   <li>GET literal route beats GET variable route on the same prefix (GET-only variant).</li>
  *   <li>Percent-encoded path segments are decoded; an encoded {@code %2F} stays inside one
  *       variable and does not split segments.</li>
- *   <li>Exactly 1 MiB + 1 byte body returns 413 with {@code X-Realm-Seed} (S4 fix boundary).</li>
+ *   <li>Exactly 1 MiB + 1 byte body returns 413 with {@code X-Realm-Seed}.</li>
  *   <li>{@code handle.bean()} and {@code handle.diagnostics()} are accessible via the
- *       {@code RealmHandle} interface without casting (S8 fix).</li>
+ *       {@code RealmHandle} interface without casting.</li>
  * </ul>
  */
 class M0ExitCriteriaGapTest {
@@ -103,7 +103,7 @@ class M0ExitCriteriaGapTest {
     }
 
     // -------------------------------------------------------------------------
-    // S3 fix: GET literal wins over GET variable (not just POST literal vs GET variable)
+    // GET literal wins over GET variable (not just POST literal vs GET variable)
     // -------------------------------------------------------------------------
 
     @Test
@@ -153,7 +153,7 @@ class M0ExitCriteriaGapTest {
     }
 
     // -------------------------------------------------------------------------
-    // S4 fix: exactly 1 MiB + 1 byte returns 413 with X-Realm-Seed
+    // Exactly 1 MiB + 1 byte returns 413 with X-Realm-Seed
     // -------------------------------------------------------------------------
 
     @Test
@@ -180,13 +180,13 @@ class M0ExitCriteriaGapTest {
     }
 
     // -------------------------------------------------------------------------
-    // S8 fix: bean() and diagnostics() work via RealmHandle interface without casting
+    // bean() and diagnostics() work via the RealmHandle interface without casting
     // -------------------------------------------------------------------------
 
     @Test
     void beanAndDiagnosticsAreAccessibleViaRealmHandleInterfaceWithoutCasting() throws Exception {
         System.setProperty(DragonAttack.PROBABILITY_PROPERTY, "0.0");
-        // Declare the variable as the interface type, not the concrete type, to verify S8.
+        // Declare the variable as the interface type, not the concrete type.
         RealmHandle handle = Realm.builder().seed(42).port(0).banner(Banner.OFF)
                 .establish(TreasuryFixtureKingdom.class);
         try {

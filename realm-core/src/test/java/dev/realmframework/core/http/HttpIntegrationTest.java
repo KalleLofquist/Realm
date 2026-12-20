@@ -204,7 +204,7 @@ class HttpIntegrationTest {
             assertEquals("king", mapper.readTree(byVar.body()).get("holder").asText());
 
             // POST /treasury/transfer is a literal route registered after the variable one.
-            // With S3 fix it must win over /treasury/{id} (which also matches 'transfer' as a string).
+            // The literal route must win over /treasury/{id} (which also matches 'transfer' as a string).
             HttpResponse<String> byLiteral = post(handle.port(), "/treasury/transfer",
                     "{\"holder\":\"king\",\"amount\":100}");
             assertEquals(200, byLiteral.statusCode());
