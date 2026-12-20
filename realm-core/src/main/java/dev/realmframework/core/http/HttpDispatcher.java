@@ -81,6 +81,9 @@ public final class HttpDispatcher implements HttpRequestHandler {
                 return error(405, DiagnosticCodes.HTTP_METHOD_NOT_ALLOWED,
                         "The decree at " + request.path() + " does not permit " + request.method() + ".", headers);
             }
+            case BAD_REQUEST:
+                return error(400, DiagnosticCodes.HTTP_BAD_REQUEST,
+                        "Malformed percent-encoding in request path " + request.path() + ".", headers);
             case FOUND:
                 return invokeRoute(request, match.route(), match.pathVariables(), headers);
             default:

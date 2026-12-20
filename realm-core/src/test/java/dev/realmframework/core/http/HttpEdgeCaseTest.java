@@ -82,6 +82,34 @@ class HttpEdgeCaseTest {
     }
 
     @Test
+    void percentEncodedPathSegmentsAreDecodedBeforeBinding() throws Exception {
+        try (RealmHandle handle = boot()) {
+            int port = handle.port();
+            assertEquals("hello world", echoId(port, "/edge/echo/hello%20world"));
+            assertEquals("a/b", echoId(port, "/edge/echo/a%2Fb"));
+            assertEquals("100%", echoId(port, "/edge/echo/100%25"));
+            assertEquals("plus+sign", echoId(port, "/edge/echo/plus+sign"));
+            assertEquals("café", echoId(port, "/edge/echo/caf%C3%A9"));
+        }
+    }
+
+    @Test
+    void percentEncodedLiteralSegmentMatchesDeclaredRoute() throws Exception {
+        try (RealmHandle handle = boot()) {
+            // %6D is 'm': the decoded segment still matches the literal /edge/multi route.
+            HttpResponse<String> response = get(handle.port(), "/edge/%6Dulti");
+            assertEquals(200, response.statusCode(), response.body());
+            assertEquals("GET", mapper.readTree(response.body()).get("method").asText());
+        }
+    }
+
+    private String echoId(int port, String path) throws Exception {
+        HttpResponse<String> response = get(port, path);
+        assertEquals(200, response.statusCode(), response.body());
+        return mapper.readTree(response.body()).get("id").asText();
+    }
+
+    @Test
     void unparsablePathVariableIsABadRequest() throws Exception {
         try (RealmHandle handle = boot()) {
             HttpResponse<String> response = get(handle.port(), "/edge/number/not-a-number");

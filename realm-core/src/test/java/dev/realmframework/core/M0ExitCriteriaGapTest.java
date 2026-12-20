@@ -34,7 +34,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>Different seeds (1 vs 999999) → different HTTP sequences (exit criterion).</li>
  *   <li>Empty {@code @Kingdom} (no {@code @Guild} beans) starts on a port and serves 404s.</li>
  *   <li>GET literal route beats GET variable route on the same prefix (S3 fix, GET-only variant).</li>
- *   <li>Path with {@code %2F} returns 404, not 500 (S5 fix).</li>
+ *   <li>Percent-encoded path segments are decoded; an encoded {@code %2F} stays inside one
+ *       variable and does not split segments.</li>
  *   <li>Exactly 1 MiB + 1 byte body returns 413 with {@code X-Realm-Seed} (S4 fix boundary).</li>
  *   <li>{@code handle.bean()} and {@code handle.diagnostics()} are accessible via the
  *       {@code RealmHandle} interface without casting (S8 fix).</li>
@@ -130,28 +131,24 @@ class M0ExitCriteriaGapTest {
     }
 
     // -------------------------------------------------------------------------
-    // S5 fix: %2F in path returns 404 (raw path preserved), not 500 or wrong match
+    // Percent-decoding: the raw path is split before decoding, so %2F stays inside one variable
     // -------------------------------------------------------------------------
 
     @Test
-    void percentEncodedSlashInPathPreservesRawPathAndReturns404() throws Exception {
+    void percentEncodedSlashStaysInsideVariableAndBindsDecodedValue() throws Exception {
         System.setProperty(DragonAttack.PROBABILITY_PROPERTY, "0.0");
         try (RealmHandle handle = Realm.builder().seed(42).port(0).banner(Banner.OFF)
                 .establish(TreasuryFixtureKingdom.class)) {
-            // /treasury/king%2Fqueen contains %2F — this should not match /treasury/{id}
-            // as a decoded path would, and should return 404 or 400, not 500.
-            // The raw path is /treasury/king%2Fqueen which has two segments after split on '/',
-            // but %2F is a literal percent-encoded slash, not a real segment separator.
+            // The raw path /treasury/king%2Fqueen, split on '/' before decoding, yields
+            // ["treasury", "king%2Fqueen"]; %2F is not a segment separator. {id} binds the
+            // decoded value "king/queen".
             HttpResponse<String> response = get(handle.port(), "/treasury/king%2Fqueen");
-            int status = response.statusCode();
-            // Should be 404 (no match for two-segment path that contains %2F) or 200 if the router
-            // correctly treats it as a single-segment variable match — the key assertion is NOT 500.
-            assertNotEquals(500, status,
-                    "a request with %2F in the path must not cause a 500; got status " + status
-                            + " body: " + response.body());
-            // X-Realm-Seed must be present regardless.
+            assertEquals(200, response.statusCode(), response.body());
+            JsonNode json = MAPPER.readTree(response.body());
+            assertEquals("king/queen", json.get("holder").asText(), response.body());
+            assertEquals(0, json.get("amount").asLong(), response.body());
             assertEquals("42", response.headers().firstValue("X-Realm-Seed").orElse(null),
-                    "X-Realm-Seed must be on responses even for paths with percent-encoded chars");
+                    "X-Realm-Seed must be on responses for paths with percent-encoded chars");
         }
     }
 

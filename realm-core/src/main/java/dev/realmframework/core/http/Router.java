@@ -1,5 +1,7 @@
 package dev.realmframework.core.http;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -8,15 +10,19 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Exact-path and {@code {variable}} segment routing. Throws a {@link dev.realmframework.core.RealmDispute}
- * with REALM-HTTP-005 on duplicate registrations.
+ * Exact-path and {@code {variable}} segment routing. Request paths are split on {@code '/'} as
+ * received and each segment is then percent-decoded (UTF-8), so encoded slashes ({@code %2F})
+ * stay inside a single segment. Malformed percent-encoding yields {@link MatchStatus#BAD_REQUEST}.
+ * Throws a {@link dev.realmframework.core.RealmDispute} with REALM-HTTP-005 on duplicate
+ * registrations.
  */
 public final class Router {
 
     public enum MatchStatus {
         FOUND,
         NOT_FOUND,
-        METHOD_NOT_ALLOWED
+        METHOD_NOT_ALLOWED,
+        BAD_REQUEST
     }
 
     public record Match(MatchStatus status, Route route, Map<String, String> pathVariables, List<String> allowedMethods) {
@@ -38,9 +44,17 @@ public final class Router {
     }
 
     public Match match(String requestMethod, String rawPath) {
-        String[] requestSegments = splitRequestPath(rawPath);
-        if (requestSegments == null) {
+        String[] rawSegments = splitRequestPath(rawPath);
+        if (rawSegments == null) {
             return new Match(MatchStatus.NOT_FOUND, null, Map.of(), List.of());
+        }
+        String[] requestSegments = new String[rawSegments.length];
+        for (int i = 0; i < rawSegments.length; i++) {
+            try {
+                requestSegments[i] = percentDecode(rawSegments[i]);
+            } catch (IllegalArgumentException e) {
+                return new Match(MatchStatus.BAD_REQUEST, null, Map.of(), List.of());
+            }
         }
         // Collect all matching routes; prefer those with more literal segments (more specific).
         Set<String> allowedMethods = new LinkedHashSet<>();
@@ -83,7 +97,7 @@ public final class Router {
         return count;
     }
 
-    /** Returns the path segments, or {@code null} when the path is malformed. */
+    /** Returns the raw path segments, or {@code null} when the path is malformed. */
     private static String[] splitRequestPath(String rawPath) {
         if (rawPath == null || rawPath.isEmpty() || rawPath.charAt(0) != '/') {
             return null;
@@ -94,5 +108,20 @@ public final class Router {
             return new String[0];
         }
         return path.substring(1).split("/", -1);
+    }
+
+    /**
+     * Percent-decodes one already-split path segment as UTF-8. Unlike form encoding, {@code '+'}
+     * is a literal plus in a path segment, and {@code %2F} decodes to a slash inside the segment
+     * because splitting already happened.
+     *
+     * @throws IllegalArgumentException when a {@code %} escape is malformed
+     */
+    private static String percentDecode(String segment) {
+        if (segment.indexOf('%') < 0) {
+            return segment;
+        }
+        // URLDecoder treats '+' as space (form encoding); protect literal pluses first.
+        return URLDecoder.decode(segment.replace("+", "%2B"), StandardCharsets.UTF_8);
     }
 }
