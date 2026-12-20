@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class JdkHttpTransport implements HttpTransport {
 
     private static final byte[] FALLBACK_ERROR =
-            "{\"code\":\"REALM-HTTP-004\",\"message\":\"The Royal Court failed to fulfill the decree.\"}"
+            ("{\"code\":\"" + DiagnosticCodes.HTTP_INTERNAL_ERROR
+                    + "\",\"message\":\"The Royal Court failed to fulfill the decree.\"}")
                     .getBytes(StandardCharsets.UTF_8);
 
     private final int requestedPort;
@@ -85,10 +86,17 @@ public final class JdkHttpTransport implements HttpTransport {
                     "Choose another port with Realm.builder().port(...), or stop whatever occupies port "
                             + requestedPort + "."), e);
         }
-        executor = Executors.newVirtualThreadPerTaskExecutor();
-        created.setExecutor(executor);
-        created.createContext("/", this::handleExchange);
-        created.start();
+        ExecutorService createdExecutor = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            created.setExecutor(createdExecutor);
+            created.createContext("/", this::handleExchange);
+            created.start();
+        } catch (RuntimeException | Error e) {
+            created.stop(0);
+            createdExecutor.shutdownNow();
+            throw e;
+        }
+        executor = createdExecutor;
         server = created;
         boundPort = created.getAddress().getPort();
     }
