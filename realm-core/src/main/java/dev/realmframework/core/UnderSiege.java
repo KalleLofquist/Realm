@@ -12,5 +12,6 @@ import java.lang.annotation.Target;
 @Target({ElementType.TYPE, ElementType.METHOD})
 public @interface UnderSiege {
 
+    /** Calamities that may strike this Guild or method. */
     Calamity[] calamities();
 }
