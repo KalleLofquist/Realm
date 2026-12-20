@@ -99,8 +99,8 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
   externally reachable instance methods `public` and non-`final` (or remove `@UnderSiege`).
 - **Self-invocation bypasses interception.** If a besieged Guild method calls a sibling
   besieged method via `this`, the call does not go through the proxy, so no calamity
-  fires on the inner call. This is the classic subclass-proxy limitation; M1's Advisor
-  will warn about it, and the docs call it out.
+  fires on the inner call. This is the classic subclass-proxy limitation; the docs call it out,
+  and a later milestone may add a diagnostic warning for it.
 - **Object methods always bypass the chain, even when overridden.** `toString`/`hashCode`/`equals`
   are detected by name+signature (not by declaring class), so a Guild that overrides them will
   still have them forwarded directly to the target, never through the interception chain. A live
@@ -130,8 +130,14 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
 - `ProxyFactoryTest` — proxy is assignable to the concrete type, delegates transparently
   (real method runs), chain receives the real target/method, generated types are cached,
   Object methods are sane, and a Realm boot wraps a concrete `@Guild` with no interface.
+- `ProxyTransparencyTest` — state mutations round-trip through the proxy, the proxy works as a
+  `HashMap`/`HashSet` key, and framework bookkeeping keys on the declared bean type.
+- `ProxyContractDefectTest` — overridden `Object` contract methods still bypass the chain, and a
+  Guild with a `final` method is left unwrapped with `REALM-CAL-001` while staying functional.
 - `SealedGuildTest` — final Guild and final besieged method emit `REALM-CAL-001` and
   startup succeeds unwrapped.
+- `FinalGuildRoutingTest` — a final besieged Guild emits `REALM-CAL-001`, stays unwrapped, and
+  still serves its routes.
 - `PrivateHelperInterceptionTest` — unannotated private helpers on besieged Guilds are allowed
   and proxied; a `private @UnderSiege` method emits `REALM-CAL-001` and stays unwrapped.
 - `NonPublicMethodRejectionTest` — package-private and protected instance methods emit
