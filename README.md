@@ -238,11 +238,14 @@ The tests cover:
 ```
 settings.gradle.kts
 gradle/libs.versions.toml
-AGENTS.md                      guide for agents and contributors working in this repo
+AGENTS.md                      guide for agents working in this repo
+LICENSE                        Apache License 2.0
+CONTRIBUTING.md                how to build, test and contribute
 realm-core/                    the framework (M0: everything lives here for now)
 examples/kingdom-treasury/     the demo kingdom
 docs/ROADMAP.md                the road from M0 to 0.1.0
 docs/adr/0001-interception-seam.md  why ByteBuddy delegate-to-instance, and its limits
+.github/                       CI workflow and issue templates
 ```
 
 Key packages in `realm-core`:
@@ -263,3 +266,6 @@ dev.realmframework.core.internal   RealmRuntime (handle implementation)
 Read [`docs/adr/0001-interception-seam.md`](docs/adr/0001-interception-seam.md) for the
 interception design and its limitations (final/non-public classes and methods,
 self-invocation, private `@UnderSiege` methods).
+
+The Realm is licensed under the [Apache License 2.0](LICENSE). Contributions are welcome —
+see [`CONTRIBUTING.md`](CONTRIBUTING.md).
