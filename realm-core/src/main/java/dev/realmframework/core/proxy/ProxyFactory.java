@@ -1,9 +1,6 @@
 package dev.realmframework.core.proxy;
 
 import dev.realmframework.core.Interception;
-import dev.realmframework.core.diagnostics.DiagnosticCodes;
-import dev.realmframework.core.diagnostics.RealmDiagnostic;
-import dev.realmframework.core.diagnostics.Severity;
 import net.bytebuddy.ByteBuddy;
 import net.bytebuddy.dynamic.DynamicType;
 import net.bytebuddy.dynamic.loading.ClassLoadingStrategy;
