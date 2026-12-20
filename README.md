@@ -91,8 +91,11 @@ X-Realm-Calamity: DRAGON_ATTACK
 ```
 
 Rolls are **deterministic**: the decision is a hash of the seed, the method signature,
-the per-method call index and the probability. The same seed and call sequence always
-produce the same dragon attacks.
+the per-method call index and the probability. For sequential calls, the same seed and call
+sequence always produce the same dragon attacks. Call indices are handed out atomically per
+method signature, so with N concurrent calls the indices 0..N-1 are each used exactly once and
+the count of decisions for those N calls is deterministic — which concurrent request receives
+which index follows thread scheduling.
 
 Force a dragon (or banish it) with the probability property:
 

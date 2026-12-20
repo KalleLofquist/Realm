@@ -14,6 +14,11 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Interception link that rolls for a dragon attack on every covered call. Decisions are
  * deterministic per (seed, method signature, per-method call index).
+ *
+ * <p>For sequential calls the decision sequence is deterministic. Call indices are assigned
+ * atomically per method signature, so N concurrent calls use each index in 0..N-1 exactly once
+ * and the count of decisions is deterministic; which concurrent request receives which index
+ * follows thread scheduling.
  */
 public final class DragonAttackInterceptor implements Interception {
 

@@ -12,6 +12,12 @@ import java.util.stream.Collectors;
 /**
  * Deterministic dragon-attack decisions. A decision is a pure function of the seed, the method
  * signature, the per-method call index and the configured probability.
+ *
+ * <p>For sequential calls the decision sequence for a given seed and method is deterministic.
+ * Call indices are handed out atomically per method signature, so with N concurrent calls the
+ * indices 0..N-1 are each used exactly once and the multiset (and count) of decisions for those
+ * N calls is deterministic; which concurrent request receives which index follows thread
+ * scheduling.
  */
 public final class DragonAttack {
 
