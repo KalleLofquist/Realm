@@ -183,8 +183,10 @@ public final class Container {
                 technical,
                 "This Guild is sealed by royal decree and cannot be observed by the King's spies... "
                         + "The realm stands, but no calamity will reach its methods.",
-                "Remove 'final' from the Guild class or the besieged method (and give it a public constructor) "
-                        + "so the King's spies can wrap it. Startup continues without interception for this Guild."));
+                "Make the Guild class public and non-final with a public constructor, "
+                        + "make externally reachable instance methods public and non-final "
+                        + "(unannotated private helpers are allowed), or remove @UnderSiege from it. "
+                        + "Startup continues without interception for this Guild."));
     }
 
     private void emitProxyFailedDiagnostic(Class<?> beanType, Throwable cause) {
