@@ -1,6 +1,5 @@
 package dev.realmframework.core;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
@@ -8,24 +7,19 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * S9 sanity check: the project {@code gradle.properties} must NOT contain a machine-specific JDK
+ * Sanity check: the project {@code gradle.properties} must NOT contain a machine-specific JDK
  * path. If it does, a fresh clone on a different machine will fail silently or use a wrong JDK.
- *
- * <p>This test fails if the S9 fix has not been applied, confirming the defect.
+ * (The Foojay toolchain resolver in {@code settings.gradle.kts} now provisions JDK 25 on demand.)
  */
 class GradlePropertiesSanityTest {
 
     @Test
-    @Disabled("DEFECT (S9/M0): gradle.properties still contains org.gradle.java.installations.paths "
-            + "with a machine-specific Windows JDK path. Removing it breaks the build on this machine "
-            + "because Gradle cannot auto-detect JDK 25. Resolution: either add toolchain auto-provisioning "
-            + "(org.gradle.toolchains.foojay-resolver-convention) so Gradle can download JDK 25 on any "
-            + "machine, or document that Java 25 must be on PATH. Until then this criterion FAILS.")
     void gradlePropertiesDoesNotContainMachineSpecificJdkPath() throws IOException {
         // Find the project root by walking up from the test class's location.
         Path projectRoot = findProjectRoot();
@@ -38,8 +32,14 @@ class GradlePropertiesSanityTest {
 
         String content = Files.readString(gradleProperties);
 
-        assertFalse(content.contains("org.gradle.java.installations.paths"),
-                "DEFECT (S9/M0): gradle.properties contains org.gradle.java.installations.paths — "
+        // Only active property lines matter; comments explaining the rule are allowed to name it.
+        String activeProperties = content.lines()
+                .map(String::trim)
+                .filter(line -> !line.isEmpty() && !line.startsWith("#") && !line.startsWith("!"))
+                .collect(Collectors.joining("\n"));
+
+        assertFalse(activeProperties.contains("org.gradle.java.installations.paths"),
+                "gradle.properties sets org.gradle.java.installations.paths — "
                         + "a machine-specific JDK path that breaks clone-and-run on other machines. "
                         + "Remove it and place it in ~/.gradle/gradle.properties instead. "
                         + "File contents:\n" + content);
