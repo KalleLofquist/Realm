@@ -163,8 +163,9 @@ public record Gold(String holder, long amount) {}
 M0 rules of the road:
 
 - **DI:** constructor injection only, singletons only. A `@Guild` class must have exactly
-  one constructor. Missing dependencies, ambiguous candidates and circular dependencies
-  fail fast with a diagnostic code and a readable message.
+  one constructor. Missing dependencies, ambiguous candidates, circular dependencies,
+  an unsupported constructor count and constructor failures all fail fast with a diagnostic
+  code (`REALM-DI-001` … `REALM-DI-005`) and a readable message.
 - **Routes:** `@RoyalDecree` methods live on `@Guild` beans. `{var}` segments bind to
   parameters in order (`String`, `int`/`Integer`, `long`/`Long`, `double`/`Double`,
   `boolean`/`Boolean`, `UUID`). For `POST`/`PUT`, one extra parameter is bound from the
@@ -193,8 +194,11 @@ delivered by the Royal Advisor. Examples from M0:
 | `REALM-DI-001` | No `@Guild` bean for a dependency type |
 | `REALM-DI-002` | Multiple `@Guild` candidates for a dependency type |
 | `REALM-DI-003` | Circular dependency (rendered as `A -> B -> C -> A`) |
-| `REALM-CAL-001` | Unproxyable Guild (final/non-public class, sealed method) — emitted as a warning, startup continues unwrapped |
+| `REALM-DI-004` | `@Guild` class does not declare exactly one constructor |
+| `REALM-DI-005` | `@Guild` constructor threw or could not be invoked |
+| `REALM-CAL-001` | Unproxyable Guild (final/non-public class, no public constructor, or a non-overridable method) — emitted as a warning, startup continues unwrapped |
 | `REALM-CAL-002` | Dragon attack (HTTP 503) |
+| `REALM-CAL-003` | Unexpected proxy-generation failure — emitted as a warning, startup continues unwrapped |
 | `REALM-CFG-001` / `002` | Invalid `@Kingdom` setup / invalid dragon probability property |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config, bind failure |
 | `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
@@ -216,7 +220,8 @@ Example (`REALM-CAL-001`):
 
 The tests cover:
 
-- deterministic dragon decisions (same seed → same sequence; different seeds differ),
+- deterministic dragon decisions (same seed → same sequence; different seeds differ; identical
+  across separate JVM processes),
 - ByteBuddy proxy transparency, assignability and type caching,
 - DI wiring, cycle, missing-bean and ambiguity failures,
 - `final` Guild / `public final`, package-private, protected or `private @UnderSiege` method → `REALM-CAL-001` with startup still succeeding,
@@ -233,6 +238,7 @@ The tests cover:
 ```
 settings.gradle.kts
 gradle/libs.versions.toml
+AGENTS.md                      guide for agents and contributors working in this repo
 realm-core/                    the framework (M0: everything lives here for now)
 examples/kingdom-treasury/     the demo kingdom
 docs/ROADMAP.md                the road from M0 to 0.1.0
@@ -243,6 +249,7 @@ Key packages in `realm-core`:
 
 ```
 dev.realmframework.core            public API: annotations, Realm, RealmHandle, Interception, ...
+dev.realmframework.core.banner     BannerPrinter (startup proclamation)
 dev.realmframework.core.diagnostics  RealmDiagnostic, Advisor, Diagnostics
 dev.realmframework.core.scan       ClassGraph-backed ClassScanner
 dev.realmframework.core.di         Container, constructor injection
