@@ -63,9 +63,14 @@ public final class UnderSiegeInspector {
      * technical reason suitable for a REALM-CAL-001 diagnostic.
      *
      * <p>ByteBuddy generates a subclass and can only override {@code public}, non-{@code final},
-     * non-{@code static} methods. Any other instance method will execute on the proxy shell
-     * allocated with {@code Unsafe.allocateInstance}, whose fields are never initialised, producing
-     * silent wrong-state bugs. We therefore reject any Guild that has at least one such method.
+     * non-{@code static} methods. A non-public or {@code final} instance method outside that set
+     * would execute on the proxy shell allocated with {@code Unsafe.allocateInstance}, whose fields
+     * are never initialised, producing silent wrong-state bugs. Such methods are rejected.
+     *
+     * <p>Unannotated {@code private} helper methods are allowed: they cannot be called from
+     * outside the class and, when reached through an intercepted public entry point, execute on
+     * the real target instance. A {@code private} method explicitly annotated with
+     * {@link UnderSiege} is rejected because it cannot be intercepted.
      */
     public static String nonInterceptableReason(Class<?> beanClass) {
         if (Modifier.isFinal(beanClass.getModifiers())) {
@@ -82,13 +87,24 @@ public final class UnderSiegeInspector {
         }
 
         // Walk ALL declared instance methods across the hierarchy (not just getMethods()).
-        // If any non-static instance method is not (public && !final), ByteBuddy cannot override it
-        // and it will execute on the uninitialised proxy shell.
+        // Unannotated private helpers are safe: they are only reachable from inside a method body
+        // and, when an intercepted public entry point calls them, execute on the real target.
+        // A private @UnderSiege method cannot be intercepted, and any other non-static instance
+        // method that is not (public && !final) would execute on the uninitialised proxy shell.
         for (Method method : declaredMethods(beanClass)) {
-            if (Modifier.isStatic(method.getModifiers())) {
+            int modifiers = method.getModifiers();
+            if (Modifier.isStatic(modifiers)) {
                 continue;
             }
-            if (!Modifier.isPublic(method.getModifiers()) || Modifier.isFinal(method.getModifiers())) {
+            if (Modifier.isPrivate(modifiers)) {
+                if (method.getAnnotation(UnderSiege.class) != null) {
+                    return "Method " + beanClass.getName() + "#" + method.getName()
+                            + "() is private and cannot be observed by the King's spies. "
+                            + "Make it public and non-final, or remove @UnderSiege from it.";
+                }
+                continue;
+            }
+            if (!Modifier.isPublic(modifiers) || Modifier.isFinal(modifiers)) {
                 return "Method " + beanClass.getName() + "#" + method.getName()
                         + "() is not public and overridable; it would execute on an uninitialised proxy shell. "
                         + "Make all instance methods public and non-final, or remove @UnderSiege from the Guild.";

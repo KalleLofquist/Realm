@@ -109,8 +109,9 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
   milestone may replace it with a generated no-arg/marker constructor or a small
   Objenesis-style helper behind the same `ProxyFactory` API.
 - **Only public overridable methods are intercepted.** Package-private/protected methods
-  are not part of the M0 contract; a private `@UnderSiege` method triggers
-  `REALM-CAL-001` because it cannot be observed.
+  are not part of the M0 contract. An unannotated `private` helper method is allowed: it
+  runs on the real target when reached through an intercepted public entry point. A
+  `private` `@UnderSiege` method triggers `REALM-CAL-001` because it cannot be observed.
 - **Generated proxy types live in a wrapper class loader** (child of the bean's loader),
   so they are assignable to the bean class but not loaded by the same loader. No code
   should depend on `proxy.getClass() == Bean.class`; use `instanceof` / the declared
