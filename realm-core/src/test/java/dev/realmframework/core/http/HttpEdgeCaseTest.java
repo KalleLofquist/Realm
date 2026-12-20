@@ -192,7 +192,7 @@ class HttpEdgeCaseTest {
         try (RealmHandle handle = boot()) {
             String huge = "x".repeat(2_000_000);
             HttpResponse<String> response = post(handle.port(), "/edge/payload", huge);
-            assertError(response, 413, DiagnosticCodes.HTTP_BAD_REQUEST);
+            assertError(response, 413, DiagnosticCodes.HTTP_PAYLOAD_TOO_LARGE);
         }
     }
 

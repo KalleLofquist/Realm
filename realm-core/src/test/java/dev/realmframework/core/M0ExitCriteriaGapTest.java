@@ -172,6 +172,8 @@ class M0ExitCriteriaGapTest {
             assertEquals("42", response.headers().firstValue("X-Realm-Seed").orElse(null),
                     "X-Realm-Seed must be present on 413 response");
             JsonNode json = MAPPER.readTree(response.body());
+            assertEquals(DiagnosticCodes.HTTP_PAYLOAD_TOO_LARGE, json.get("code").asText(),
+                    "413 response must carry the payload-too-large diagnostic code");
             assertFalse(json.get("message").asText().isBlank(),
                     "413 response must carry an error message");
         }

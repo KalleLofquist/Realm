@@ -24,6 +24,7 @@ public final class DiagnosticCodes {
     public static final String HTTP_INTERNAL_ERROR = "REALM-HTTP-004";
     public static final String HTTP_ROUTE_CONFIG = "REALM-HTTP-005";
     public static final String HTTP_BIND_FAILED = "REALM-HTTP-006";
+    public static final String HTTP_PAYLOAD_TOO_LARGE = "REALM-HTTP-007";
 
     private DiagnosticCodes() {
     }

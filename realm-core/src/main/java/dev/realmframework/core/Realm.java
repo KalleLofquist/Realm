@@ -136,7 +136,7 @@ public final class Realm {
             }
         }
 
-        HttpTransport transport = new JdkHttpTransport(config.port);
+        HttpTransport transport = new JdkHttpTransport(config.port, config.seed);
         try {
             transport.handler(dispatcher);
             transport.start();

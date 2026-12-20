@@ -27,8 +27,8 @@ public final class HttpDispatcher implements HttpRequestHandler {
     public static final String SEED_HEADER = "X-Realm-Seed";
     public static final String CALAMITY_HEADER = "X-Realm-Calamity";
     private static final String JSON_CONTENT_TYPE = "application/json; charset=utf-8";
-    /** Maximum request body size accepted. Must match the transport's read limit. */
-    private static final int MAX_BODY = 1024 * 1024;
+    /** Maximum request body size accepted; the transport reads this same limit. */
+    static final int MAX_BODY = 1024 * 1024;
 
     private record ApiError(String code, String message) {
     }
@@ -57,7 +57,7 @@ public final class HttpDispatcher implements HttpRequestHandler {
         headers.put(SEED_HEADER, Long.toString(seed));
         try {
             if (request.body() != null && request.body().length > MAX_BODY) {
-                return error(413, DiagnosticCodes.HTTP_BAD_REQUEST,
+                return error(413, DiagnosticCodes.HTTP_PAYLOAD_TOO_LARGE,
                         "Request body exceeds the 1 MiB limit.", headers);
             }
             return dispatch(request, headers);

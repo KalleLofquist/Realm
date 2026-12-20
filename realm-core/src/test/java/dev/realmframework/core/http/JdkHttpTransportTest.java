@@ -27,7 +27,7 @@ class JdkHttpTransportTest {
 
     @Test
     void executorIsShutDownAndTerminatedAfterClose() throws Exception {
-        JdkHttpTransport transport = new JdkHttpTransport(0);
+        JdkHttpTransport transport = new JdkHttpTransport(0, 42);
         transport.handler(request -> new HttpResponse(200,
                 Map.of("Content-Type", "text/plain"), "ok".getBytes(StandardCharsets.UTF_8)));
         transport.start();
@@ -55,7 +55,7 @@ class JdkHttpTransportTest {
 
     @Test
     void startRequiresAHandlerAndCannotRunTwice() {
-        JdkHttpTransport transport = new JdkHttpTransport(0);
+        JdkHttpTransport transport = new JdkHttpTransport(0, 42);
         assertThrows(IllegalStateException.class, transport::start, "start() without a handler must fail");
         assertThrows(IllegalStateException.class, transport::port, "port() before start() must fail");
 
@@ -73,15 +73,42 @@ class JdkHttpTransportTest {
 
     @Test
     void closeBeforeStartIsSafeAndIdempotent() {
-        JdkHttpTransport transport = new JdkHttpTransport(0);
+        JdkHttpTransport transport = new JdkHttpTransport(0, 42);
         transport.close();
         transport.close();
     }
 
     @Test
     void rejectsOutOfRangePorts() {
-        assertThrows(IllegalArgumentException.class, () -> new JdkHttpTransport(-1));
-        assertThrows(IllegalArgumentException.class, () -> new JdkHttpTransport(65_536));
+        assertThrows(IllegalArgumentException.class, () -> new JdkHttpTransport(-1, 42));
+        assertThrows(IllegalArgumentException.class, () -> new JdkHttpTransport(65_536, 42));
+    }
+
+    @Test
+    void throwingHandlerReturns500WithSeedHeader() throws Exception {
+        JdkHttpTransport transport = new JdkHttpTransport(0, 42);
+        try {
+            transport.handler(request -> {
+                throw new RuntimeException("handler boom");
+            });
+            transport.start();
+            int port = transport.port();
+            HttpClient client = HttpClient.newBuilder()
+                    .version(HttpClient.Version.HTTP_1_1)
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .build();
+            var response = client.send(
+                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/"))
+                            .timeout(Duration.ofSeconds(10))
+                            .build(),
+                    BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(500, response.statusCode());
+            assertEquals("42", response.headers().firstValue("X-Realm-Seed").orElse(null),
+                    "transport fallback 500 must carry X-Realm-Seed");
+            assertTrue(response.body().contains("REALM-HTTP-004"), response.body());
+        } finally {
+            transport.close();
+        }
     }
 
     private static ExecutorService readExecutor(JdkHttpTransport transport) throws Exception {

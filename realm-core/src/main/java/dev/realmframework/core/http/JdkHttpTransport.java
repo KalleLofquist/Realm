@@ -37,10 +37,8 @@ public final class JdkHttpTransport implements HttpTransport {
             "{\"code\":\"REALM-HTTP-004\",\"message\":\"The Royal Court failed to fulfill the decree.\"}"
                     .getBytes(StandardCharsets.UTF_8);
 
-    /** Maximum request body size accepted: 1 MiB. Must match the dispatcher's limit. */
-    static final int MAX_BODY = 1024 * 1024;
-
     private final int requestedPort;
+    private final long seed;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     private volatile HttpRequestHandler handler;
@@ -48,15 +46,16 @@ public final class JdkHttpTransport implements HttpTransport {
     private ExecutorService executor;
     private volatile int boundPort = -1;
 
-    public JdkHttpTransport(int port) {
+    public JdkHttpTransport(int port, long seed) {
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("Port out of range: " + port);
         }
         this.requestedPort = port;
+        this.seed = seed;
     }
 
     @Override
-    public void handler(HttpRequestHandler handler) {
+    public synchronized void handler(HttpRequestHandler handler) {
         if (server != null) {
             throw new IllegalStateException("Transport already started");
         }
@@ -103,7 +102,7 @@ public final class JdkHttpTransport implements HttpTransport {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
@@ -126,7 +125,7 @@ public final class JdkHttpTransport implements HttpTransport {
         try {
             HttpResponse response;
             try {
-                byte[] body = exchange.getRequestBody().readNBytes(MAX_BODY + 1);
+                byte[] body = exchange.getRequestBody().readNBytes(HttpDispatcher.MAX_BODY + 1);
                 String method = exchange.getRequestMethod().toUpperCase(Locale.ROOT);
                 String path = exchange.getRequestURI().getRawPath();
                 Map<String, List<String>> headers = copyHeaders(exchange.getRequestHeaders());
@@ -135,7 +134,9 @@ public final class JdkHttpTransport implements HttpTransport {
             } catch (Throwable t) {
                 response = new HttpResponse(
                         500,
-                        Map.of("Content-Type", "application/json; charset=utf-8"),
+                        Map.of(
+                                HttpDispatcher.SEED_HEADER, Long.toString(seed),
+                                "Content-Type", "application/json; charset=utf-8"),
                         FALLBACK_ERROR);
             }
             writeResponse(exchange, response);
