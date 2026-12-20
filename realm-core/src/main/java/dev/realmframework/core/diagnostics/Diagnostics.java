@@ -4,15 +4,14 @@ import java.io.PrintStream;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
 
 /**
  * Minimal diagnostic facility for M0: records every diagnostic and renders it through the
  * {@link Advisor}.
  *
  * <p>The recorded list is capped at {@value #MAX_RECORDED} entries to prevent unbounded growth
- * in long-running servers. Once the cap is reached, new entries are still printed and delivered
- * to listeners, but are not added to the recorded list.
+ * in long-running servers. Once the cap is reached, new entries are still printed, but are not
+ * added to the recorded list.
  */
 public final class Diagnostics {
 
@@ -20,7 +19,7 @@ public final class Diagnostics {
     public static final int MAX_RECORDED = 1000;
 
     private final List<RealmDiagnostic> recorded = new CopyOnWriteArrayList<>();
-    private final List<Consumer<RealmDiagnostic>> listeners = new CopyOnWriteArrayList<>();
+    private final Object recordLock = new Object();
     private final Advisor advisor;
     private final PrintStream out;
 
@@ -40,14 +39,13 @@ public final class Diagnostics {
 
     public void emit(RealmDiagnostic diagnostic) {
         Objects.requireNonNull(diagnostic, "diagnostic");
-        if (recorded.size() < MAX_RECORDED) {
-            recorded.add(diagnostic);
+        synchronized (recordLock) {
+            if (recorded.size() < MAX_RECORDED) {
+                recorded.add(diagnostic);
+            }
         }
         out.println(advisor.render(diagnostic));
         out.flush();
-        for (Consumer<RealmDiagnostic> listener : listeners) {
-            listener.accept(diagnostic);
-        }
     }
 
     public List<RealmDiagnostic> recorded() {
