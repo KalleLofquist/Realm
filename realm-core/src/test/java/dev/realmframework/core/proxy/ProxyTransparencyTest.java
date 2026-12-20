@@ -72,8 +72,7 @@ class ProxyTransparencyTest {
     @Test
     void generatedClassDiffersButFrameworkKeysOnTheDeclaredType() {
         try (RealmHandle handle = Realm.builder().banner(Banner.OFF).establish(ProxyFixtureKingdom.class)) {
-            RealmRuntime runtime = (RealmRuntime) handle;
-            Container.Bean bean = runtime.container().beans().stream()
+            Container.Bean bean = containerOf(handle).beans().stream()
                     .filter(candidate -> candidate.type() == SpyGuild.class)
                     .findFirst()
                     .orElseThrow();
@@ -85,8 +84,8 @@ class ProxyTransparencyTest {
             assertTrue(SpyGuild.class.isInstance(bean.instance()),
                     "the generated subclass must be assignable to the concrete Guild type");
 
-            SpyGuild proxy = runtime.container().get(SpyGuild.class);
-            assertSame(proxy, runtime.container().get(SpyGuild.class));
+            SpyGuild proxy = containerOf(handle).get(SpyGuild.class);
+            assertSame(proxy, containerOf(handle).get(SpyGuild.class));
             assertEquals("Hello, Realm!", proxy.greet("Realm"));
             assertEquals(1, proxy.calls());
         }
@@ -96,8 +95,7 @@ class ProxyTransparencyTest {
     void routesKeepWorkingWhenTheInjectedDependencyIsAProxy() {
         try (RealmHandle handle = Realm.builder().seed(42).banner(Banner.OFF)
                 .establish(TreasuryFixtureKingdom.class)) {
-            RealmRuntime runtime = (RealmRuntime) handle;
-            Container.Bean treasury = runtime.container().beans().stream()
+            Container.Bean treasury = containerOf(handle).beans().stream()
                     .filter(candidate -> candidate.type() == TreasuryFixtureGuild.class)
                     .findFirst()
                     .orElseThrow();
@@ -105,9 +103,13 @@ class ProxyTransparencyTest {
             assertNotEquals(TreasuryFixtureGuild.class, treasury.instance().getClass());
 
             // The decree holds the proxy; calling through it must still reach the real Guild.
-            TreasuryFixtureDecree decree = runtime.container().get(TreasuryFixtureDecree.class);
+            TreasuryFixtureDecree decree = containerOf(handle).get(TreasuryFixtureDecree.class);
             assertEquals("king", decree.getTreasury("king").holder());
             assertEquals(1000, decree.getTreasury("king").amount());
         }
+    }
+
+    private static Container containerOf(RealmHandle handle) {
+        return ((RealmRuntime) handle).container();
     }
 }

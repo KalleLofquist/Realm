@@ -29,8 +29,7 @@ class DependencyInjectionTest {
     @Test
     void resolvesBeansInDependencyOrder() {
         try (RealmHandle handle = Realm.builder().banner(Banner.OFF).establish(WiringKingdom.class)) {
-            RealmRuntime runtime = (RealmRuntime) handle;
-            Container container = runtime.container();
+            Container container = ((RealmRuntime) handle).container();
 
             AlphaGuild alpha = handle.bean(AlphaGuild.class);
             assertEquals("alpha(beta(gamma))", alpha.describe());
