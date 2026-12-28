@@ -55,7 +55,8 @@ something you design with rather than fear.
 
 ## The road
 
-Status: **M0 — The Proclamation is complete (walking skeleton). M1 is next.**
+Status: **M0 — The Proclamation is complete (walking skeleton). M1 — The Founding is in
+progress (container increment landed).**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -92,6 +93,20 @@ The real container: constructor injection, singleton and prototype scopes, bean 
 one qualifier, fail-fast circular dependency detection, lifecycle hooks, YAML
 configuration with env overrides and profiles, a testable clock, diagnostics, and a
 JUnit 5 test harness.
+
+Progress:
+- ✅ Container increment: singleton and prototype scopes; bean names with default
+  decapitalization, trimming, case-sensitive lookup and `REALM-DI-006` for duplicates;
+  one `@Qualifier` on class/parameter with class precedence over bean name and trimmed
+  blank-as-absent values; `@OnCoronation`/`@OnAbdication` hooks with hierarchy and
+  reverse-creation ordering, overridden hooks run once, cross-kind override rejection,
+  prototype restrictions, `REALM-DI-007`/`008`/`009`,
+  idempotent close and cleanup on boot failure; thread-safe container lookups including
+  concurrent prototype lookups; `REALM-HTTP-005` for public `@RoyalDecree` methods on
+  prototypes;
+  post-close lookups throw `IllegalStateException`.
+- Remaining: YAML configuration with env overrides and profiles, testable clock,
+  JUnit 5 test harness.
 
 ### M2 — The Royal Court
 HTTP: an abstracted embedded server (JDK `HttpServer` first), routing with path

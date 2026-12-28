@@ -7,7 +7,7 @@ Java 25 framework — please keep changes small and in the existing style.
 
 Read these first:
 
-- [`README.md`](README.md) — public API, M0 rules of the road, diagnostics and status codes.
+- [`README.md`](README.md) — public API, rules of the road, diagnostics and status codes.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — current milestone, planned goals and the explicit
   non-goals. Do not build later-milestone features early.
 - [`docs/adr/0001-interception-seam.md`](docs/adr/0001-interception-seam.md) — how the

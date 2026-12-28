@@ -6,7 +6,7 @@ the internals.
 
 ## Read first
 
-- `README.md` — public API, M0 rules of the road, diagnostics table, current limits.
+- `README.md` — public API, rules of the road, diagnostics table, current limits.
 - `docs/ROADMAP.md` — current milestone, planned goals and explicit **non-goals**.
   Do not build later-milestone features (or anything on the "will not do" list) early.
 - `docs/adr/0001-interception-seam.md` — why and how the ByteBuddy proxy seam works,
@@ -34,14 +34,15 @@ the internals.
 - Do not disable tests (`@Disabled`). Fix the behavior or the test.
 - A clean exercise of the full suite should end with 0 failures and 0 skipped.
 
-## Project shape (M0)
+## Project shape (M1 in progress)
 
 - Everything lives in `realm-core` under `dev.realmframework.core...`; the demo is
   `examples/kingdom-treasury`. The module split (`realm-court`, `realm-calamities`, ...)
   lands with the milestones that own those pieces.
 - Public API annotations/types: `@Kingdom`, `@Guild`, `@RoyalDecree`, `@UnderSiege`,
-  `Calamity`, `Banner`, `HttpMethod`, `Realm`, `RealmHandle`, `RealmDispute`,
-  `DragonAttackException`, `Interception`, `Invocation`.
+  `@Qualifier`, `Scope`, `@OnCoronation`, `@OnAbdication`, `Calamity`, `Banner`,
+  `HttpMethod`, `Realm`, `RealmHandle`, `RealmDispute`, `DragonAttackException`,
+  `Interception`, `Invocation`.
 - Keep the medieval vocabulary in names, diagnostics and messages; technical names in
   `technical()` fields and cause lines.
 
@@ -60,10 +61,36 @@ the internals.
 
 ### DI and scanning
 
-- Constructor injection only, singletons only, exactly one constructor per `@Guild`.
+- Constructor injection only, exactly one constructor per `@Guild`.
   Guilds are concrete, non-abstract, non-enum classes with `@Guild`.
-- Missing dependency (`REALM-DI-001`), ambiguous candidate (`REALM-DI-002`) and cycles
-  (`REALM-DI-003`, rendered `A -> B -> C -> A`) fail fast with readable diagnostics.
+- `@Guild(name = "...", scope = ...)`: default bean name is the simple class name with
+  its first character lowercased; explicit names are trimmed and case-sensitive; blank
+  means default; duplicate names fail boot with `REALM-DI-006`. Default scope is
+  `SINGLETON` (eager at initialize, cached, abdicated at close); `PROTOTYPE` is created
+  fresh per lookup or constructor injection, excluded from `beans()`, included in
+  `definitions()` and the banner subject count, not automatically destroyed, and may not
+  declare `@OnAbdication` (`REALM-DI-007`) or a public `@RoyalDecree` method
+  (`REALM-HTTP-005`).
+- `@Qualifier` is allowed on a Guild class and constructor parameters; values are
+  trimmed and blank means absent. A class-level qualifier is matched before the bean name
+  and never renames the bean.
+- Lifecycle hooks (`@OnCoronation`, `@OnAbdication`) must be non-static, zero-arg, `void`
+  methods; at most one hook of each kind per class; a method may not carry both
+  annotations. Superclass coronations run first, subclass abdications first; overridden
+  same-kind hooks run once using the most-derived annotated declaration (an unannotated
+  override still receives the superclass hook's virtual dispatch), and an override that
+  changes hook kind fails with `REALM-DI-007`; hooks run on the real unproxied instance.
+  Invalid hooks fail boot with `REALM-DI-007`; a throwing coronation
+  fails boot with `REALM-DI-008` and cleans up already-created singletons; a throwing
+  abdication emits WARN `REALM-DI-009` and remaining hooks still run; `close()` is
+  idempotent.
+- Missing dependency (`REALM-DI-001`), ambiguous candidate (`REALM-DI-002`), cycles
+  (`REALM-DI-003`, rendered `A -> B -> C -> A`), unsupported constructor
+  (`REALM-DI-004`) and construction failure (`REALM-DI-005`) fail fast with readable
+  diagnostics.
+- `Container.initialize()` must run before `get`/`get(String)`; lookups after `close()`
+  throw `IllegalStateException` while `diagnostics()` stays readable. Container mutable
+  state is synchronized so concurrent prototype lookups are safe.
 - Scanned packages: the `@Kingdom` package by default, or `@Kingdom(scan = ...)`.
 - Test fixtures: put each `@Kingdom` and its Guilds in their own package (sibling
   subpackages, e.g. `fixtures/privatehelper/helper` vs `fixtures/privatehelper/besieged`)
@@ -76,12 +103,14 @@ the internals.
   `InterceptorBridge` → `BeanProxyState` → chain → `TerminalInterception`).
 - `Object` contract methods (`equals`, `hashCode`, `toString`) always bypass the chain,
   even when overridden by the Guild.
-- A Guild is left unwrapped with warning `REALM-CAL-001` (startup continues) when it
-  cannot be proxied safely: final or non-public class, no public constructor,
-  `public final` / package-private / `protected` instance method, or a `private` method
-  annotated `@UnderSiege`. Unannotated `private` helper methods ARE allowed (they only
-  run on the real target when reached through an intercepted public entry point). Static
-  methods are ignored. Keep this rule and its tests intact.
+- A Guild is left unwrapped with warning `REALM-CAL-001` (startup continues; emitted
+  once per bean type) when it cannot be proxied safely: final or non-public class, no
+  public constructor, `public final` / package-private / `protected` instance method, or
+  a `private` method annotated `@UnderSiege`. Unannotated `private` helper methods ARE
+  allowed (they only run on the real target when reached through an intercepted public
+  entry point). Static methods are ignored. Lifecycle hooks on a besieged Guild should be
+  `private` or `public` non-final: a package-private or protected hook makes the Guild
+  unproxyable and yields `REALM-CAL-001`. Keep this rule and its tests intact.
 - Generated proxy types are stateless and cached statically per bean class; per-instance
   state (real target + chain) lives in a `volatile` field on the proxy.
 - Self-invocation inside a Guild bypasses interception (documented, accepted).
@@ -95,6 +124,9 @@ the internals.
   `REALM-HTTP-007`.
 - Statuses: 200/204 (void), 400, 404, 405 (with `Allow`), 413, 500, 503. Do not add
   query binding, validation, filters or auth until a milestone owns them.
+- `@RoyalDecree` routes are registered from public methods only (excluding `Object`
+  methods); a prototype Guild that declares a public `@RoyalDecree` method is rejected at
+  boot with `REALM-HTTP-005` (private/non-public decree methods are ignored).
 - `JdkHttpTransport(int port, long seed)`; port 0 binds an ephemeral port. `close()` is
   idempotent, stops the `HttpServer` and shuts down the virtual-thread executor (no leaked
   non-daemon threads). The transport-level fallback 500 still carries `X-Realm-Seed`.
@@ -105,6 +137,9 @@ the internals.
   (FNV + SplitMix64). Sequential calls under one seed are sequence-deterministic;
   concurrent calls consume indices 0..N-1 exactly once (the multiset/count of decisions
   is deterministic, assignment to requests follows scheduling).
+- Each proxied bean instance has its own `DragonAttackInterceptor` (and its own call
+  counters); each proxied prototype lookup wraps a fresh instance with fresh counters
+  starting at call #0.
 - `realm.calamities.dragon-attack.probability` defaults to 0.05 and is read once at boot,
   captured into the interceptor. It is global per JVM (multiple realms capture at boot).
 - Flooding a test/example is done via that system property; restore it afterwards.

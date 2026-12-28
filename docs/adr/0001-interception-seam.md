@@ -60,6 +60,11 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
   (`equals` additionally treats the proxy and its target as equal so it stays reflexive
   and symmetric for the common cases).
 - Guilds without `@UnderSiege` are not proxied at all.
+- Lifecycle hooks (`@OnCoronation`, `@OnAbdication`) run on the real unproxied instance:
+  coronation runs after construction/injection and before wrapping; abdication runs at
+  close on the real target. Because non-public instance methods make a Guild unproxyable,
+  a package-private or protected hook on a besieged Guild triggers `REALM-CAL-001`; use
+  `private` or `public` non-final hooks.
 - Generated types are **stateless** and cached in a static map keyed by bean class.
   Instance-specific state (target + chain) lives in a `volatile` field on each proxy
   instance, set after allocation. This keeps the cache safe across multiple realm boots
@@ -142,6 +147,8 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
   and proxied; a `private @UnderSiege` method emits `REALM-CAL-001` and stays unwrapped.
 - `NonPublicMethodRejectionTest` — package-private and protected instance methods emit
   `REALM-CAL-001` and leave the Guild unwrapped but usable.
+- `LifecycleHookTest` (M1) — lifecycle hooks run on the real instance, not through the
+  proxy; a package-private hook on a besieged Guild emits `REALM-CAL-001`.
 - `DragonAttackConcurrencyTest` — concurrent calls consume each per-method call index exactly
   once so the hit count matches the sequential deterministic sequence.
 - `DiagnosticsTest` — diagnostics are capped, overflow is still printed, and concurrent emits
