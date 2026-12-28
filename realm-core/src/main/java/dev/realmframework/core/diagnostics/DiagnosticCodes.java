@@ -13,6 +13,10 @@ public final class DiagnosticCodes {
     public static final String DI_CIRCULAR_DEPENDENCY = "REALM-DI-003";
     public static final String DI_UNSUPPORTED_CONSTRUCTOR = "REALM-DI-004";
     public static final String DI_CONSTRUCTION_FAILED = "REALM-DI-005";
+    public static final String DI_DUPLICATE_BEAN_NAME = "REALM-DI-006";
+    public static final String DI_INVALID_LIFECYCLE_HOOK = "REALM-DI-007";
+    public static final String DI_CORONATION_FAILED = "REALM-DI-008";
+    public static final String DI_ABDICATION_FAILED = "REALM-DI-009";
 
     public static final String CAL_SEALED_GUILD = "REALM-CAL-001";
     public static final String CAL_PROXY_FAILED = "REALM-CAL-003";

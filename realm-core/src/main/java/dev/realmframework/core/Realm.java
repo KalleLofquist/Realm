@@ -125,28 +125,37 @@ public final class Realm {
         Container container = new Container(guildTypes, diagnostics, interceptionFactory);
         container.initialize();
 
-        Router router = RouteRegistrar.buildRouter(container.beans());
-        HttpDispatcher dispatcher = new HttpDispatcher(router, new ObjectMapper(), config.seed, diagnostics);
-
-        // Only report dragon targets for beans that were actually wrapped by the proxy.
-        List<String> dragonTargets = new ArrayList<>();
-        for (Container.Bean bean : container.beans()) {
-            if (bean.intercepted() && UnderSiegeInspector.hasActiveCalamity(bean.type())) {
-                dragonTargets.add(DisplayNames.of(bean.type()));
-            }
-        }
-
-        HttpTransport transport = new JdkHttpTransport(config.port, config.seed);
+        HttpTransport transport = null;
         try {
+            Router router = RouteRegistrar.buildRouter(container);
+            HttpDispatcher dispatcher = new HttpDispatcher(router, new ObjectMapper(), config.seed, diagnostics);
+
+            // Only report dragon targets for beans that were actually wrapped by the proxy.
+            List<String> dragonTargets = new ArrayList<>();
+            for (Container.Bean bean : container.beans()) {
+                if (bean.intercepted() && UnderSiegeInspector.hasActiveCalamity(bean.type())) {
+                    dragonTargets.add(DisplayNames.of(bean.type()));
+                }
+            }
+
+            transport = new JdkHttpTransport(config.port, config.seed);
             transport.handler(dispatcher);
             transport.start();
             int port = transport.port();
             BannerPrinter.State state = new BannerPrinter.State(
-                    container.beans().size(), port, config.seed, dragonProbability, dragonTargets);
+                    container.definitions().size(), port, config.seed, dragonProbability, dragonTargets);
             BannerPrinter.print(state, bannerMode, System.out);
             return new RealmRuntime(port, config.seed, transport, container, diagnostics);
         } catch (RuntimeException | Error e) {
-            transport.close();
+            try {
+                if (transport != null) {
+                    transport.close();
+                }
+            } catch (RuntimeException | Error closeFailure) {
+                e.addSuppressed(closeFailure);
+            } finally {
+                container.close();
+            }
             throw e;
         }
     }

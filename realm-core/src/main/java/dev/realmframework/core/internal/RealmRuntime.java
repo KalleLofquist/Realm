@@ -52,6 +52,11 @@ public final class RealmRuntime implements RealmHandle {
     }
 
     @Override
+    public Object bean(String name) {
+        return container.get(name);
+    }
+
+    @Override
     public Diagnostics diagnostics() {
         return diagnostics;
     }
@@ -63,7 +68,11 @@ public final class RealmRuntime implements RealmHandle {
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
-            transport.close();
+            try {
+                transport.close();
+            } finally {
+                container.close();
+            }
         }
     }
 }
