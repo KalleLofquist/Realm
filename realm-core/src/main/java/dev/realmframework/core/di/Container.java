@@ -65,6 +65,7 @@ public final class Container {
     private final Map<String, Definition> definitionsByName;
     private final Diagnostics diagnostics;
     private final InterceptionFactory interceptionFactory;
+    private final Map<Class<?>, Object> providedBeans;
     private final Map<Class<?>, Object> instances = new LinkedHashMap<>();
     private final Map<Class<?>, Object> realInstances = new LinkedHashMap<>();
     private final Map<Class<?>, Boolean> interceptedFlags = new LinkedHashMap<>();
@@ -78,6 +79,22 @@ public final class Container {
 
     public Container(Collection<Class<?>> beanClasses, Diagnostics diagnostics,
                      InterceptionFactory interceptionFactory) {
+        this(beanClasses, diagnostics, interceptionFactory, Map.of());
+    }
+
+    /**
+     * Creates a container with framework-provided beans in addition to the scanned Guilds.
+     * Provided beans are not definitions: they are excluded from {@link #definitions()},
+     * {@link #beanTypes()}, {@link #beans()}, banner counts, lifecycle hooks and interception.
+     * They are resolved by exact requested type only (a request for a supertype or interface of
+     * a provided bean does not match), {@code @Qualifier} is ignored for them, and a provided
+     * bean wins over any Guild candidate for that exact type.
+     *
+     * @throws IllegalArgumentException if a provided bean is not an instance of its key type
+     */
+    public Container(Collection<Class<?>> beanClasses, Diagnostics diagnostics,
+                     InterceptionFactory interceptionFactory,
+                     Map<Class<?>, Object> providedBeans) {
         this.beanTypes = beanClasses.stream()
                 .distinct()
                 .filter(Container::isConcreteGuild)
@@ -85,6 +102,7 @@ public final class Container {
                 .toList();
         this.diagnostics = Objects.requireNonNull(diagnostics, "diagnostics");
         this.interceptionFactory = Objects.requireNonNull(interceptionFactory, "interceptionFactory");
+        this.providedBeans = copyProvidedBeans(providedBeans);
 
         List<Definition> registered = new ArrayList<>();
         Map<Class<?>, Definition> byType = new LinkedHashMap<>();
@@ -98,6 +116,21 @@ public final class Container {
         this.definitions = List.copyOf(registered);
         this.definitionsByType = Collections.unmodifiableMap(byType);
         this.definitionsByName = Collections.unmodifiableMap(byName);
+    }
+
+    private static Map<Class<?>, Object> copyProvidedBeans(Map<Class<?>, Object> providedBeans) {
+        Objects.requireNonNull(providedBeans, "providedBeans");
+        Map<Class<?>, Object> copy = new LinkedHashMap<>();
+        for (Map.Entry<Class<?>, Object> entry : providedBeans.entrySet()) {
+            Class<?> type = Objects.requireNonNull(entry.getKey(), "provided bean type");
+            Object instance = Objects.requireNonNull(entry.getValue(), "provided bean instance");
+            if (!type.isInstance(instance)) {
+                throw new IllegalArgumentException("Provided bean for " + type.getName()
+                        + " is not an instance of that type: " + instance.getClass().getName());
+            }
+            copy.put(type, instance);
+        }
+        return Collections.unmodifiableMap(copy);
     }
 
     /**
@@ -260,6 +293,11 @@ public final class Container {
     }
 
     private Object resolve(Class<?> requestedType, String qualifier) {
+        // Provided beans match exact requested types only and ignore @Qualifier.
+        Object provided = providedBeans.get(requestedType);
+        if (provided != null) {
+            return provided;
+        }
         List<Class<?>> candidates = new ArrayList<>();
         for (Definition definition : definitions) {
             if (!requestedType.isAssignableFrom(definition.type())) {
@@ -326,6 +364,9 @@ public final class Container {
             realInstance = constructor.newInstance(args);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
+            if (cause instanceof RealmDispute dispute) {
+                throw dispute;
+            }
             throw new RealmDispute(new RealmDiagnostic(
                     DiagnosticCodes.DI_CONSTRUCTION_FAILED,
                     Severity.ERROR,

@@ -7,6 +7,9 @@ public final class DiagnosticCodes {
 
     public static final String CFG_INVALID_KINGDOM = "REALM-CFG-001";
     public static final String CFG_INVALID_PROBABILITY = "REALM-CFG-002";
+    public static final String CFG_INVALID_CONFIG = "REALM-CFG-003";
+    public static final String CFG_MISSING_KEY = "REALM-CFG-004";
+    public static final String CFG_INVALID_VALUE = "REALM-CFG-005";
 
     public static final String DI_MISSING_BEAN = "REALM-DI-001";
     public static final String DI_AMBIGUOUS_BEAN = "REALM-DI-002";

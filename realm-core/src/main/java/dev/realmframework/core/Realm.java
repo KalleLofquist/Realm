@@ -7,6 +7,8 @@ import dev.realmframework.core.calamity.DragonAttack;
 import dev.realmframework.core.calamity.DragonAttackInterceptor;
 import dev.realmframework.core.calamity.TerminalInterception;
 import dev.realmframework.core.calamity.UnderSiegeInspector;
+import dev.realmframework.core.config.Edicts;
+import dev.realmframework.core.config.EdictsLoader;
 import dev.realmframework.core.di.Container;
 import dev.realmframework.core.di.InterceptionFactory;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
@@ -37,6 +39,8 @@ public final class Realm {
     public static final long DEFAULT_SEED = 42L;
     public static final int DEFAULT_PORT = 0;
     public static final String BANNER_PROPERTY = "realm.banner";
+    public static final String PROFILES_PROPERTY = Edicts.PROFILES_PROPERTY;
+    public static final String PROFILES_ENV = Edicts.PROFILES_ENV;
 
     private Realm() {
     }
@@ -56,6 +60,7 @@ public final class Realm {
         private long seed = DEFAULT_SEED;
         private int port = DEFAULT_PORT;
         private Banner banner;
+        private List<String> profiles;
 
         private Builder() {
         }
@@ -75,6 +80,21 @@ public final class Realm {
 
         public Builder banner(Banner banner) {
             this.banner = Objects.requireNonNull(banner, "banner");
+            return this;
+        }
+
+        /**
+         * Sets the active profiles explicitly, overriding the {@code realm.profiles.active} system
+         * property and the {@code REALM_PROFILES_ACTIVE} environment variable. Calling with no
+         * arguments explicitly selects no profiles.
+         */
+        public Builder profiles(String... profiles) {
+            Objects.requireNonNull(profiles, "profiles");
+            List<String> normalized = new ArrayList<>(profiles.length);
+            for (String profile : profiles) {
+                normalized.add(Objects.requireNonNull(profile, "profile").trim());
+            }
+            this.profiles = List.copyOf(normalized);
             return this;
         }
 
@@ -105,6 +125,14 @@ public final class Realm {
         }
 
         List<String> packages = resolvePackages(kingdom, kingdomClass);
+
+        Map<String, String> environment = System.getenv();
+        Edicts edicts = EdictsLoader.load(config.profiles,
+                System.getProperty(PROFILES_PROPERTY),
+                environment.get(PROFILES_ENV),
+                kingdomClass.getClassLoader(),
+                environment);
+
         ClassScanner scanner = new ClassGraphScanner(kingdomClass.getClassLoader());
         Map<String, Class<?>> classesByName = new LinkedHashMap<>();
         for (String basePackage : packages) {
@@ -122,7 +150,8 @@ public final class Realm {
         InterceptionFactory interceptionFactory = (beanClass, displayName) ->
                 new DragonAttackInterceptor(config.seed, dragonProbability, beanClass, displayName,
                         TerminalInterception.INSTANCE);
-        Container container = new Container(guildTypes, diagnostics, interceptionFactory);
+        Container container = new Container(guildTypes, diagnostics, interceptionFactory,
+                Map.of(Edicts.class, edicts));
         container.initialize();
 
         HttpTransport transport = null;

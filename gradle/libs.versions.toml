@@ -2,6 +2,7 @@
 jackson = "2.23.1"
 classgraph = "4.8.201"
 bytebuddy = "1.17.8"
+snakeyaml = "2.7"
 junit = "5.14.5"
 junitPlatform = "1.14.5"
 
@@ -9,5 +10,6 @@ junitPlatform = "1.14.5"
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
 classgraph = { module = "io.github.classgraph:classgraph", version.ref = "classgraph" }
 byte-buddy = { module = "net.bytebuddy:byte-buddy", version.ref = "bytebuddy" }
+snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junitPlatform" }
