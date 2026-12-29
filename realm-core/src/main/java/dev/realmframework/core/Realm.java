@@ -24,6 +24,7 @@ import dev.realmframework.core.scan.ClassGraphScanner;
 import dev.realmframework.core.spi.ClassScanner;
 import dev.realmframework.core.spi.HttpTransport;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,7 +46,7 @@ public final class Realm {
     private Realm() {
     }
 
-    /** Starts a kingdom with default settings: seed 42, ephemeral port, banner from system property. */
+    /** Starts a kingdom with default settings: seed 42, ephemeral port, banner from system property, default SystemUTC clock. */
     public static RealmHandle establish(Class<?> kingdomClass) {
         return builder().establish(kingdomClass);
     }
@@ -61,6 +62,7 @@ public final class Realm {
         private int port = DEFAULT_PORT;
         private Banner banner;
         private List<String> profiles;
+        private Clock clock = Clock.systemUTC();
 
         private Builder() {
         }
@@ -80,6 +82,15 @@ public final class Realm {
 
         public Builder banner(Banner banner) {
             this.banner = Objects.requireNonNull(banner, "banner");
+            return this;
+        }
+
+        /**
+         * Sets the clock available to Guilds as an injectable framework bean.
+         * Defaults to {@link Clock#systemUTC()}.
+         */
+        public Builder clock(Clock clock) {
+            this.clock = Objects.requireNonNull(clock, "clock");
             return this;
         }
 
@@ -151,7 +162,7 @@ public final class Realm {
                 new DragonAttackInterceptor(config.seed, dragonProbability, beanClass, displayName,
                         TerminalInterception.INSTANCE);
         Container container = new Container(guildTypes, diagnostics, interceptionFactory,
-                Map.of(Edicts.class, edicts));
+                Map.of(Edicts.class, edicts, Clock.class, config.clock));
         container.initialize();
 
         HttpTransport transport = null;
