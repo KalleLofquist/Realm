@@ -13,8 +13,9 @@ constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JD
 **Status:** M0 "The Proclamation" is complete; **M1 "The Founding" is in progress**. The
 real container has landed — singleton and prototype scopes, bean names, one qualifier,
 lifecycle hooks and the associated diagnostics — together with YAML configuration
-(`Edicts`), profiles and environment overrides, and an injectable testable clock
-(`java.time.Clock`). The JUnit 5 harness follows. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+(`Edicts`), profiles and environment overrides, an injectable testable clock
+(`java.time.Clock`), and the JUnit 5 test harness (`realm-test`). M1 is complete.
+See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
 
@@ -228,6 +229,51 @@ does not count as a banner subject. Use `Clock.fixed(...)` for deterministic tim
 each realm takes the clock configured on its own builder, so realms never share custom
 clocks.
 
+### `realm-test` — JUnit 5 harness
+
+Add `realm-test` to your test classpath, then annotate a test class with `@RealmTest`:
+
+```java
+@RealmTest(kingdom = TreasuryKingdom.class, seed = 7)
+class TreasuryTest {
+
+    @Test
+    void depositIncreasesBalance(RealmHandle handle, MutableClock clock) {
+        TreasuryGuild treasury = handle.bean(TreasuryGuild.class);
+        clock.advance(Duration.ofDays(1));            // move time forward
+        // ... assertions
+    }
+
+    @Test
+    @RealmTest(kingdom = TreasuryKingdom.class, seed = 7,
+               startInstant = "2026-06-01T12:00:00Z",
+               profiles = {"prod"})
+    void productionProfileApplied(RealmHandle handle, Edicts edicts) {
+        assertEquals("prod", edicts.get("environment"));
+    }
+}
+```
+
+The harness boots a **fresh realm per test method** (banner off by default) and closes it
+after. Test parameters resolved automatically:
+
+| Parameter type | Resolved value |
+|---|---|
+| `RealmHandle` | The running realm for this test |
+| `MutableClock` / `Clock` | The controllable clock passed to the realm |
+| `Edicts` | The loaded configuration |
+
+**`MutableClock`** is a thread-safe `java.time.Clock` subclass with `setInstant`,
+`advance(Duration)` (negative durations move time backwards), and `withZone(ZoneId)` which
+returns a view sharing the same underlying instant — mutations on either side are
+immediately visible.
+
+**Profile hermeticity:** `@RealmTest` always passes its `profiles` explicitly to the builder,
+so ambient `realm.profiles.active` / `REALM_PROFILES_ACTIVE` settings do not affect harness
+tests. Use `profiles = {"dev"}` on the annotation to select a profile.
+
+**Method-level `@RealmTest` overrides class-level** for that test method only.
+
 ## Writing a kingdom
 
 ```java
@@ -403,6 +449,11 @@ The tests cover:
 - testable clock: fixed and custom-zone injection, default `Clock.systemUTC()`, per-realm
   clock isolation, prototype injection, `handle.bean(Clock.class)` identity, banner-count
   exclusion and null rejection,
+- JUnit 5 harness (`realm-test`): `MutableClock` (set/advance/withZone shared state,
+  thread-safety, null validation), `@RealmTest` parameter injection (`RealmHandle`,
+  `MutableClock`/`Clock`, `Edicts`), method/class-level annotation precedence, profile
+  hermeticity (ambient system property ignored), `startInstant` parsing and custom profiles,
+  per-test realm boot/close lifecycle,
 - public `@RoyalDecree` on a prototype rejected with `REALM-HTTP-005` (private decree methods ignored),
   and post-close lookups throwing `IllegalStateException` while diagnostics stay readable,
 - `final` Guild / `public final`, package-private, protected or `private @UnderSiege` method → `REALM-CAL-001` with startup still succeeding,
@@ -422,7 +473,8 @@ gradle/libs.versions.toml
 AGENTS.md                      guide for agents working in this repo
 LICENSE                        Apache License 2.0
 CONTRIBUTING.md                how to build, test and contribute
-realm-core/                    the framework (M1: everything lives here for now)
+realm-core/                    the framework
+realm-test/                    JUnit 5 harness (@RealmTest, MutableClock)
 examples/kingdom-treasury/     the demo kingdom
 docs/ROADMAP.md                the road from M0 to 0.1.0
 docs/adr/0001-interception-seam.md  why ByteBuddy delegate-to-instance, and its limits
@@ -443,6 +495,12 @@ dev.realmframework.core.calamity   DragonAttack, UnderSiegeInspector, intercepto
 dev.realmframework.core.http       JdkHttpTransport, Router, Route, HttpDispatcher
 dev.realmframework.core.spi        ClassScanner, HttpTransport, request/response records
 dev.realmframework.core.internal   RealmRuntime (handle implementation)
+```
+
+Key package in `realm-test`:
+
+```
+dev.realmframework.test            @RealmTest, RealmTestExtension, MutableClock
 ```
 
 Read [`docs/adr/0001-interception-seam.md`](docs/adr/0001-interception-seam.md) for the

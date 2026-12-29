@@ -136,7 +136,21 @@ the internals.
   Guilds and returned identically by `handle.bean(Clock.class)`/`container.get(Clock.class)`.
 - Provided-bean rules apply: exact requested type only, excluded from
   definitions/beanTypes/beans/banner/lifecycle/interception; no global/static clock state.
-  `realm-test` will own a fake clock later; do not add one to `realm-core` now.
+
+### JUnit 5 Harness (`realm-test`)
+
+- Module `realm-test` (depends on `realm-core` + JUnit 5) owns `@RealmTest`,
+  `RealmTestExtension` and `MutableClock`. Do NOT put JUnit in `realm-core` main deps.
+- `@RealmTest(kingdom = ...)` boots a fresh realm before each test method and closes it
+  after. Method-level annotation overrides class-level. Missing annotation → `ExtensionConfigurationException`.
+- Profiles are ALWAYS passed explicitly via the annotation (`profiles` default `{}`), so
+  ambient `realm.profiles.active` / `REALM_PROFILES_ACTIVE` does not affect harness tests.
+- `startInstant` (ISO-8601, default epoch UTC) seeds the `MutableClock`; invalid value →
+  `ExtensionConfigurationException` with the bad value. `Banner.OFF` default.
+- `MutableClock` is a final `java.time.Clock` subclass; `withZone` returns a view sharing
+  the same `AtomicReference<Instant>` — mutations on either side are immediately visible.
+- Test parameters: `RealmHandle`, `Clock`/`MutableClock` (same instance), `Edicts`.
+- Keep tests in `dev.realmframework.test`; fixture kingdoms in isolated sibling packages.
 
 ### Interception seam
 

@@ -55,8 +55,7 @@ something you design with rather than fear.
 
 ## The road
 
-Status: **M0 — The Proclamation is complete (walking skeleton). M1 — The Founding is in
-progress (container, configuration and clock increments landed).**
+Status: **M0 — The Proclamation is complete. M1 — The Founding is complete.**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -117,7 +116,12 @@ Progress:
   `Clock.systemUTC()`, overridable with `Realm.builder().clock(Clock)` (null rejected) and
   injectable into singleton and prototype Guilds; `handle.bean(Clock.class)` returns the
   same instance; excluded from definitions/beans/banner/lifecycle.
-- Remaining: JUnit 5 test harness.
+- ✅ JUnit 5 harness increment: `realm-test` module with `@RealmTest` (boots a fresh realm
+  per test method, `Banner.OFF` default, explicit profiles for hermeticity, configurable
+  `startInstant`), `MutableClock` (thread-safe `java.time.Clock` subclass with `setInstant`,
+  `advance(Duration)`, `withZone` view sharing instant state), and `RealmTestExtension`
+  (parameter resolution for `RealmHandle`, `MutableClock`/`Clock`, `Edicts`;
+  method-level annotation overrides class-level).
 
 ### M2 — The Royal Court
 HTTP: an abstracted embedded server (JDK `HttpServer` first), routing with path
