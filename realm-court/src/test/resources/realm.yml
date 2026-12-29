@@ -1,0 +1,18 @@
+edicts:
+  provider: base
+  removed: present
+  guards: 12
+  levies: 9000000000
+  tribute: 2.5
+  open: true
+  coins:
+    - gold
+    - silver
+  emptyList: []
+  nested:
+    deep:
+      key: deep-value
+  removedInProfile: vanishing
+  removedTree:
+    alpha: a
+    beta: b

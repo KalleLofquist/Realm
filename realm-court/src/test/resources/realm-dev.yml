@@ -1,0 +1,7 @@
+edicts:
+  provider: dev
+  removedInProfile: null
+  removedTree: null
+  devOnly: "dev-only"
+  coins:
+    - copper

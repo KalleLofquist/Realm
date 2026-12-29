@@ -3,7 +3,7 @@ plugins {
 }
 
 dependencies {
-    implementation(project(":realm-core"))
+    implementation(project(":realm-court"))
 }
 
 application {
