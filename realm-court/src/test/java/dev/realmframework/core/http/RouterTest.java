@@ -64,7 +64,7 @@ class RouterTest {
         HttpDispatcher dispatcher = new HttpDispatcher(router(), new ObjectMapper(), 42, diagnostics);
 
         HttpResponse response = dispatcher.handle(
-                new HttpRequest("GET", "/edge/echo/bad%ZZ", Map.of(), new byte[0]));
+                new HttpRequest("GET", "/edge/echo/bad%ZZ", null, Map.of(), new byte[0]));
 
         assertEquals(400, response.status());
         assertEquals("42", response.headers().get(HttpDispatcher.SEED_HEADER));

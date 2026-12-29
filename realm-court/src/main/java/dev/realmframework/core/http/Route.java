@@ -1,6 +1,7 @@
 package dev.realmframework.core.http;
 
 import dev.realmframework.core.HttpMethod;
+import dev.realmframework.core.QueryParam;
 import dev.realmframework.core.RealmDispute;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.core.diagnostics.RealmDiagnostic;
@@ -8,6 +9,7 @@ import dev.realmframework.core.diagnostics.Severity;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Parameter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -23,6 +25,10 @@ public final class Route {
     public record Segment(boolean variable, String value) {
     }
 
+    /** Binding for a {@code @QueryParam}-annotated method parameter. */
+    public record QueryParamBinding(String name, int paramIndex, Class<?> type) {
+    }
+
     private final HttpMethod httpMethod;
     private final String pathPattern;
     private final List<Segment> segments;
@@ -31,10 +37,12 @@ public final class Route {
     private final Method method;
     private final Class<?>[] parameterTypes;
     private final int bodyParamIndex;
+    private final List<QueryParamBinding> queryParamBindings;
 
     private Route(HttpMethod httpMethod, String pathPattern, List<Segment> segments,
                   List<String> variableNames, Object beanInstance, Method method,
-                  Class<?>[] parameterTypes, int bodyParamIndex) {
+                  Class<?>[] parameterTypes, int bodyParamIndex,
+                  List<QueryParamBinding> queryParamBindings) {
         this.httpMethod = httpMethod;
         this.pathPattern = pathPattern;
         this.segments = segments;
@@ -43,6 +51,7 @@ public final class Route {
         this.method = method;
         this.parameterTypes = parameterTypes;
         this.bodyParamIndex = bodyParamIndex;
+        this.queryParamBindings = queryParamBindings;
     }
 
     public static Route create(HttpMethod httpMethod, String path, Object beanInstance, Method method) {
@@ -57,40 +66,78 @@ public final class Route {
                 variableNames.add(segment.value());
             }
         }
+
+        Parameter[] parameters = method.getParameters();
         Class<?>[] parameterTypes = method.getParameterTypes();
         int pathParamCount = variableNames.size();
+
+        // Separate query params from positional (path/body) params
+        List<QueryParamBinding> queryParamBindings = new ArrayList<>();
+        List<Integer> positionalIndices = new ArrayList<>();
+
+        for (int i = 0; i < parameters.length; i++) {
+            QueryParam qp = parameters[i].getAnnotation(QueryParam.class);
+            if (qp != null) {
+                String name = qp.value();
+                if (name == null || name.isBlank()) {
+                    throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
+                            + method.getName() + "(): @QueryParam on parameter " + i
+                            + " has a blank name. Provide a non-blank query parameter name.");
+                }
+                if (!isSupportedPathType(parameterTypes[i])) {
+                    throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
+                            + method.getName() + "() uses unsupported @QueryParam type "
+                            + parameterTypes[i].getName() + " for query param '" + name
+                            + "'. Supported: String, int/Integer, long/Long, double/Double, boolean/Boolean, UUID.");
+                }
+                queryParamBindings.add(new QueryParamBinding(name, i, parameterTypes[i]));
+            } else {
+                positionalIndices.add(i);
+            }
+        }
+
+        // Validate positional (non-query) parameters against path variables + optional body
+        int positionalCount = positionalIndices.size();
         int bodyParamIndex = -1;
         boolean bodyCapable = httpMethod == HttpMethod.POST || httpMethod == HttpMethod.PUT;
+
         if (bodyCapable) {
-            if (parameterTypes.length == pathParamCount + 1) {
-                bodyParamIndex = pathParamCount;
-            } else if (parameterTypes.length != pathParamCount) {
+            if (positionalCount == pathParamCount + 1) {
+                bodyParamIndex = positionalIndices.get(pathParamCount);
+            } else if (positionalCount != pathParamCount) {
                 throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
-                        + method.getName() + "() declares " + parameterTypes.length + " parameter(s), but path '"
+                        + method.getName() + "() declares " + positionalCount
+                        + " non-@QueryParam parameter(s), but path '"
                         + path + "' has " + pathParamCount + " variable(s) and " + httpMethod
                         + " may bind at most one JSON body parameter.");
             }
-        } else if (parameterTypes.length != pathParamCount) {
+        } else if (positionalCount != pathParamCount) {
             throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
-                    + method.getName() + "() declares " + parameterTypes.length + " parameter(s), but path '"
+                    + method.getName() + "() declares " + positionalCount
+                    + " non-@QueryParam parameter(s), but path '"
                     + path + "' has " + pathParamCount + " variable(s) and " + httpMethod
                     + " does not bind a request body.");
         }
+
+        // Validate path parameter types (first pathParamCount positional params)
         for (int i = 0; i < pathParamCount; i++) {
-            if (!isSupportedPathType(parameterTypes[i])) {
+            int idx = positionalIndices.get(i);
+            if (!isSupportedPathType(parameterTypes[idx])) {
                 throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
                         + method.getName() + "() uses unsupported path parameter type "
-                        + parameterTypes[i].getName() + " for variable '{" + variableNames.get(i)
+                        + parameterTypes[idx].getName() + " for variable '{" + variableNames.get(i)
                         + "}'. Supported: String, int/Integer, long/Long, double/Double, boolean/Boolean, UUID.");
             }
         }
+
         try {
             method.setAccessible(true);
         } catch (RuntimeException ignored) {
             // Public methods on public classes do not need it.
         }
         return new Route(httpMethod, path, List.copyOf(segments), List.copyOf(variableNames),
-                beanInstance, method, parameterTypes, bodyParamIndex);
+                beanInstance, method, parameterTypes, bodyParamIndex,
+                List.copyOf(queryParamBindings));
     }
 
     public HttpMethod httpMethod() {
@@ -123,6 +170,10 @@ public final class Route {
 
     public int bodyParamIndex() {
         return bodyParamIndex;
+    }
+
+    public List<QueryParamBinding> queryParamBindings() {
+        return queryParamBindings;
     }
 
     boolean matches(String[] requestSegments, Map<String, String> outVariables) {

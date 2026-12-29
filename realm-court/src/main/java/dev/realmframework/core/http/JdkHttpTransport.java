@@ -143,8 +143,9 @@ public final class JdkHttpTransport implements HttpTransport {
                 byte[] body = exchange.getRequestBody().readNBytes(HttpDispatcher.MAX_BODY + 1);
                 String method = exchange.getRequestMethod().toUpperCase(Locale.ROOT);
                 String path = exchange.getRequestURI().getRawPath();
+                String rawQuery = exchange.getRequestURI().getRawQuery();
                 Map<String, List<String>> headers = copyHeaders(exchange.getRequestHeaders());
-                HttpRequest request = new HttpRequest(method, path, headers, body);
+                HttpRequest request = new HttpRequest(method, path, rawQuery, headers, body);
                 response = handler.handle(request);
             } catch (Throwable t) {
                 response = new HttpResponse(

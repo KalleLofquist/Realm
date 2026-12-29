@@ -3,6 +3,7 @@ package dev.realmframework.core.http;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.realmframework.core.DragonAttackException;
+import dev.realmframework.core.HttpRoyalDispute;
 import dev.realmframework.core.RealmDispute;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.core.diagnostics.Diagnostics;
@@ -14,6 +15,7 @@ import dev.realmframework.core.spi.HttpResponse;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -119,6 +121,23 @@ public final class HttpDispatcher implements HttpRequestHandler {
             }
         }
 
+        // Bind @QueryParam parameters
+        if (!route.queryParamBindings().isEmpty()) {
+            Map<String, String> queryParams = parseQueryString(request.rawQuery());
+            for (Route.QueryParamBinding binding : route.queryParamBindings()) {
+                String rawValue = queryParams.get(binding.name());
+                if (rawValue == null) {
+                    throw new BadRequestException("Missing required query parameter '" + binding.name() + "'.");
+                }
+                try {
+                    args[binding.paramIndex()] = Route.convertPathValue(rawValue, binding.type(), binding.name());
+                } catch (IllegalArgumentException e) {
+                    throw new BadRequestException(
+                            "Invalid query parameter '" + binding.name() + "': " + e.getMessage());
+                }
+            }
+        }
+
         Object result;
         try {
             result = route.method().invoke(route.beanInstance(), args);
@@ -147,6 +166,10 @@ public final class HttpDispatcher implements HttpRequestHandler {
 
     private HttpResponse mapInvocationFailure(HttpRequest request, Route route, Throwable cause,
                                               Map<String, String> headers) {
+        HttpRoyalDispute httpDispute = findCause(cause, HttpRoyalDispute.class);
+        if (httpDispute != null) {
+            return error(httpDispute.statusCode(), httpDispute.code(), httpDispute.getMessage(), headers);
+        }
         DragonAttackException dragon = findCause(cause, DragonAttackException.class);
         if (dragon != null) {
             headers.put(CALAMITY_HEADER, "DRAGON_ATTACK");
@@ -184,6 +207,41 @@ public final class HttpDispatcher implements HttpRequestHandler {
                     .getBytes(StandardCharsets.UTF_8);
         }
         return new HttpResponse(status, headers, body);
+    }
+
+    /**
+     * Parses a raw query string (without the leading '?') into a name-to-value map.
+     * Values are percent-decoded as UTF-8. Returns an empty map if rawQuery is null or empty.
+     */
+    private static Map<String, String> parseQueryString(String rawQuery) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return result;
+        }
+        for (String pair : rawQuery.split("&", -1)) {
+            int eq = pair.indexOf('=');
+            String name;
+            String value;
+            if (eq < 0) {
+                name = decodeQueryComponent(pair);
+                value = "";
+            } else {
+                name = decodeQueryComponent(pair.substring(0, eq));
+                value = decodeQueryComponent(pair.substring(eq + 1));
+            }
+            if (!name.isEmpty()) {
+                result.putIfAbsent(name, value);
+            }
+        }
+        return result;
+    }
+
+    private static String decodeQueryComponent(String s) {
+        try {
+            return URLDecoder.decode(s, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return s; // malformed percent-encoding; return as-is
+        }
     }
 
     private static <T extends Throwable> T findCause(Throwable throwable, Class<T> type) {
