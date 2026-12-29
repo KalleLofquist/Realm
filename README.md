@@ -10,11 +10,13 @@ The medieval vocabulary is the personality. Underneath it is a plain Java 25 fra
 constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JDK's
 `HttpServer` on virtual threads, Jackson and SnakeYAML.
 
-**Status:** M0 "The Proclamation" is complete; **M1 "The Founding" is in progress**. The
-real container has landed — singleton and prototype scopes, bean names, one qualifier,
-lifecycle hooks and the associated diagnostics — together with YAML configuration
-(`Edicts`), profiles and environment overrides, an injectable testable clock
-(`java.time.Clock`), and the JUnit 5 test harness (`realm-test`). M1 is complete.
+**Status:** M0 "The Proclamation" and M1 "The Founding" are complete; **M2 "The Royal
+Court" is complete**. The framework now ships as two modules — `realm-core` (DI, config,
+scan, diagnostics, calamities) and `realm-court` (HTTP transport, routing, codec, error
+mapping). M2 added `@QueryParam` for binding query-string parameters on `@RoyalDecree`
+methods, and `HttpRoyalDispute` so Guild methods can signal a specific 4xx–5xx status
+directly. The full container, YAML configuration, testable clock and JUnit 5 harness
+(`realm-test`) all remain from M1.
 See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
@@ -303,6 +305,9 @@ public class TreasuryDecree {         // a Guild whose methods are routes
 
     @RoyalDecree(path = "/treasury/transfer", method = HttpMethod.POST)
     public Gold transfer(Gold gold) { return treasury.transfer(gold); }
+
+    @RoyalDecree(path = "/treasury/search")
+    public Gold search(@QueryParam("holder") String holder) { return treasury.lookup(holder); }
 }
 
 public record Gold(String holder, long amount) {}
@@ -344,11 +349,19 @@ Rules of the road:
 - **Routes:** `@RoyalDecree` methods live on singleton `@Guild` beans (public methods only,
   excluding `Object` methods). `{var}` segments bind to
   parameters in order (`String`, `int`/`Integer`, `long`/`Long`, `double`/`Double`,
-  `boolean`/`Boolean`, `UUID`). For `POST`/`PUT`, one extra parameter is bound from the
-  JSON body with Jackson. Return values are serialized to JSON; `void` returns `204`.
-- **Status codes:** `200`/`204` success, `400` malformed JSON or bad path parameter,
+  `boolean`/`Boolean`, `UUID`). `@QueryParam("name")` binds a query-string parameter
+  by name (same supported types; missing required parameter → 400; malformed
+  percent-encoding → 400; duplicate names on one method fail boot). For `POST`/`PUT`,
+  one extra parameter is bound from the JSON body with Jackson. Return values are
+  serialized to JSON; `void` returns `204`.
+- **Status codes:** `200`/`204` success, `400` malformed JSON or bad path/query parameter,
   `404` unknown path, `405` wrong method (with `Allow`), `413` request body over 1 MiB
   (`REALM-HTTP-007`), `500` unhandled exception, `503` + `X-Realm-Calamity` when a dragon strikes.
+- **Custom HTTP errors:** throw `HttpRoyalDispute(statusCode, code, message)` from a Guild
+  method to signal a specific 4xx–5xx HTTP status. The body will be
+  `{"code":"...","message":"..."}` with the given code and message. Dragon attack always
+  takes precedence: if a dragon strikes on the same call the response is `503` +
+  `X-Realm-Calamity: DRAGON_ATTACK` regardless of any `HttpRoyalDispute`.
 - **Besieged Guilds:** an unannotated `private` helper method on a besieged Guild is allowed
   (it runs on the real target through the intercepted public entry point). `private @UnderSiege`,
   package-private/protected, and `public final` methods cannot be intercepted and yield `REALM-CAL-001`.
@@ -372,8 +385,8 @@ Rules of the road:
   replaced via `Realm.builder().clock(Clock)`; inject it into any Guild (singleton or
   prototype). Like other provided beans it is excluded from definitions/beans/banner/
   lifecycle, and each realm takes its clock from its own builder.
-- **Unknown methods / statuses:** exact paths and `{var}` segments only. No query
-  binding, validation, filters, auth, etc. yet — those are later milestones.
+- **Unknown methods / statuses:** exact paths and `{var}` segments only. No validation,
+  filters, auth, etc. yet — those are later milestones.
 
 ### What the Realm will not do
 
@@ -419,6 +432,7 @@ Example (`REALM-CAL-001`):
 ```powershell
 .\gradlew.bat build            # compile + all tests
 .\gradlew.bat :realm-core:test # framework tests only
+.\gradlew.bat :realm-court:test # HTTP/routing tests
 ```
 
 The tests cover:
@@ -473,7 +487,8 @@ gradle/libs.versions.toml
 AGENTS.md                      guide for agents working in this repo
 LICENSE                        Apache License 2.0
 CONTRIBUTING.md                how to build, test and contribute
-realm-core/                    the framework
+realm-core/                    DI · config · scan · diagnostics · calamities
+realm-court/                   HTTP transport · routing · codec · error mapping
 realm-test/                    JUnit 5 harness (@RealmTest, MutableClock)
 examples/kingdom-treasury/     the demo kingdom
 docs/ROADMAP.md                the road from M0 to 0.1.0
@@ -484,7 +499,7 @@ docs/adr/0001-interception-seam.md  why ByteBuddy delegate-to-instance, and its 
 Key packages in `realm-core`:
 
 ```
-dev.realmframework.core            public API: annotations, Realm, RealmHandle, Interception, ...
+dev.realmframework.core            public API: annotations, Interception, Edicts, ...
 dev.realmframework.core.banner     BannerPrinter (startup proclamation)
 dev.realmframework.core.diagnostics  RealmDiagnostic, Advisor, Diagnostics
 dev.realmframework.core.scan       ClassGraph-backed ClassScanner
@@ -492,9 +507,16 @@ dev.realmframework.core.di         Container, constructor injection
 dev.realmframework.core.config     Edicts, EdictsLoader (YAML, profiles, env overrides)
 dev.realmframework.core.proxy      ProxyFactory, BeanProxyState, InterceptorBridge
 dev.realmframework.core.calamity   DragonAttack, UnderSiegeInspector, interceptor
-dev.realmframework.core.http       JdkHttpTransport, Router, Route, HttpDispatcher
 dev.realmframework.core.spi        ClassScanner, HttpTransport, request/response records
-dev.realmframework.core.internal   RealmRuntime (handle implementation)
+```
+
+Key packages in `realm-court`:
+
+```
+dev.realmframework.core            Realm (entry point), RealmHandle
+dev.realmframework.core.http       JdkHttpTransport, Router, Route, HttpDispatcher
+dev.realmframework.core.spi        HttpTransport, HttpRequest/Response/Handler
+dev.realmframework.core.internal   RealmRuntime
 ```
 
 Key package in `realm-test`:

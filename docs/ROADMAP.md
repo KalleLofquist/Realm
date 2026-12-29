@@ -55,7 +55,7 @@ something you design with rather than fear.
 
 ## The road
 
-Status: **M0 — The Proclamation is complete. M1 — The Founding is complete.**
+Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete.**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -87,14 +87,14 @@ Exit criteria met:
 - A `final` guild yields `REALM-CAL-001` with a remedy, not a `VerifyError`.
 - Someone else can clone and run it in under five minutes.
 
-### M1 — The Founding
+### M1 — The Founding ✅
 The real container: constructor injection, singleton and prototype scopes, bean names,
 one qualifier, fail-fast circular dependency detection, lifecycle hooks, YAML
 configuration with env overrides and profiles, a testable clock, diagnostics, and a
 JUnit 5 test harness.
 
-Progress:
-- ✅ Container increment: singleton and prototype scopes; bean names with default
+Shipped:
+- Container increment: singleton and prototype scopes; bean names with default
   decapitalization, trimming, case-sensitive lookup and `REALM-DI-006` for duplicates;
   one `@Qualifier` on class/parameter with class precedence over bean name and trimmed
   blank-as-absent values; `@OnCoronation`/`@OnAbdication` hooks with hierarchy and
@@ -104,7 +104,7 @@ Progress:
   concurrent prototype lookups; `REALM-HTTP-005` for public `@RoyalDecree` methods on
   prototypes;
   post-close lookups throw `IllegalStateException`.
-- ✅ Configuration increment: classpath `realm.yml` plus ordered `realm-{profile}.yml`
+- Configuration increment: classpath `realm.yml` plus ordered `realm-{profile}.yml`
   overlays and `REALM_*` environment overrides; profile selection via
   `Realm.builder().profiles(...)`, `realm.profiles.active` or `REALM_PROFILES_ACTIVE`,
   validated names and fail-fast missing profile resources; immutable injectable `Edicts`
@@ -112,21 +112,32 @@ Progress:
   with duplicate-key rejection, dotted flattening, null removal/subtree semantics,
   same-resource conflict and cyclic-anchor detection; `REALM-CFG-003`/`004`/`005`;
   provided-bean container support preserving `RealmDispute` codes from Guild constructors.
-- ✅ Clock increment: per-realm `java.time.Clock` provided bean defaulting to
+- Clock increment: per-realm `java.time.Clock` provided bean defaulting to
   `Clock.systemUTC()`, overridable with `Realm.builder().clock(Clock)` (null rejected) and
   injectable into singleton and prototype Guilds; `handle.bean(Clock.class)` returns the
   same instance; excluded from definitions/beans/banner/lifecycle.
-- ✅ JUnit 5 harness increment: `realm-test` module with `@RealmTest` (boots a fresh realm
+- JUnit 5 harness increment: `realm-test` module with `@RealmTest` (boots a fresh realm
   per test method, `Banner.OFF` default, explicit profiles for hermeticity, configurable
   `startInstant`), `MutableClock` (thread-safe `java.time.Clock` subclass with `setInstant`,
   `advance(Duration)`, `withZone` view sharing instant state), and `RealmTestExtension`
   (parameter resolution for `RealmHandle`, `MutableClock`/`Clock`, `Edicts`;
   method-level annotation overrides class-level).
 
-### M2 — The Royal Court
+### M2 — The Royal Court ✅
 HTTP: an abstracted embedded server (JDK `HttpServer` first), routing with path
 variables and query parameters, JSON bodies, correct status codes, and exception
 mapping that carries diagnostic codes.
+
+Shipped:
+- `realm-court` module extracted from `realm-core`; `realm-court` depends on
+  `realm-core` and owns `Realm.java`, transport, routing, codec and error mapping.
+- `@QueryParam` annotation for binding query string parameters on `@RoyalDecree`
+  methods. Supported types: `String`, `int`/`Integer`, `long`/`Long`,
+  `double`/`Double`, `boolean`/`Boolean`, `UUID`. Missing required parameter → 400
+  (`REALM-HTTP-001`). Malformed percent-encoding → 400. Duplicate names → boot error.
+- `HttpRoyalDispute(statusCode, code, message)` — Guild methods throw this to signal
+  a specific 4xx–5xx HTTP status code with a diagnostic code and message. Dragon attack
+  always takes precedence (503 + `X-Realm-Calamity`).
 
 ### M3 — The Guilds
 The Town Crier (sync and async events), the Royal Calendar (fixed-rate and fixed-delay
