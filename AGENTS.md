@@ -128,6 +128,16 @@ the internals.
   use the package-private seam with injected resource/env maps (env cannot be mutated in
   the JVM), and root `REALM_*` variables in a developer shell can affect boot tests.
 
+### Clock
+
+- A per-realm `java.time.Clock` is provided as a framework bean, defaulting to
+  `Clock.systemUTC()` and overridable via `Realm.builder().clock(Clock)` (null rejected
+  with `Objects.requireNonNull`). It is constructor-injected into singleton and prototype
+  Guilds and returned identically by `handle.bean(Clock.class)`/`container.get(Clock.class)`.
+- Provided-bean rules apply: exact requested type only, excluded from
+  definitions/beanTypes/beans/banner/lifecycle/interception; no global/static clock state.
+  `realm-test` will own a fake clock later; do not add one to `realm-core` now.
+
 ### Interception seam
 
 - Only Guilds covered by `@UnderSiege` (on the class or a method) are proxied, via a

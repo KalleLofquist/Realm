@@ -13,8 +13,8 @@ constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JD
 **Status:** M0 "The Proclamation" is complete; **M1 "The Founding" is in progress**. The
 real container has landed — singleton and prototype scopes, bean names, one qualifier,
 lifecycle hooks and the associated diagnostics — together with YAML configuration
-(`Edicts`), profiles and environment overrides. A testable clock and the JUnit 5 harness
-follow. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+(`Edicts`), profiles and environment overrides, and an injectable testable clock
+(`java.time.Clock`). The JUnit 5 harness follows. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
 
@@ -112,6 +112,7 @@ $env:JAVA_TOOL_OPTIONS = "-Drealm.calamities.dragon-attack.probability=1.0"  # a
 | `Realm.builder().seed(long)` | `42` | Seed of fate for calamities; echoed in `X-Realm-Seed`. |
 | `Realm.builder().port(int)` | `0` | Listen port. `0` binds an ephemeral port (use `handle.port()`). |
 | `Realm.builder().banner(Banner)` | `realm.banner` property, else console-dependent | `VERBOSE`, `QUIET` (log lines only) or `OFF`. |
+| `Realm.builder().clock(Clock)` | `Clock.systemUTC()` | Clock injected into Guilds as a framework bean; use `Clock.fixed(...)` for deterministic time. |
 | `-Drealm.banner=VERBOSE\|QUIET\|OFF` | `VERBOSE` with a console, `QUIET` without; invalid values fall back to `VERBOSE` | Banner mode when the builder does not set one. |
 | `-Drealm.calamities.dragon-attack.probability=0.05` | `0.05` | Per-call dragon probability, `0.0`–`1.0`. |
 | `Realm.builder().profiles(String...)` | `realm.profiles.active` property, else `REALM_PROFILES_ACTIVE` env, else none | Active profiles (comma-separated in property/env). Calling with no arguments selects no profiles and overrides the property/env. |
@@ -196,6 +197,36 @@ scalar passed to `getList`) and unconvertible numbers/booleans throw `REALM-CFG-
 or `beans()`, is never proxied or given lifecycle hooks, and is available to singleton and
 prototype Guilds alike. A `RealmDispute` thrown from a Guild constructor keeps its code
 (for example a missing edict's `REALM-CFG-004`) instead of becoming `REALM-DI-005`.
+
+### Royal Clock (testable time)
+
+A `java.time.Clock` is provided as a framework bean and can be constructor-injected into any
+Guild (singleton or prototype). It defaults to `Clock.systemUTC()` and can be replaced:
+
+```java
+try (RealmHandle realm = Realm.builder()
+        .clock(Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC))
+        .establish(MyKingdom.class)) {
+    Clock clock = realm.bean(Clock.class); // same instance Guilds receive
+}
+```
+
+```java
+@Guild
+public class LedgerGuild {
+    private final Clock clock;
+
+    public LedgerGuild(Clock clock) { this.clock = clock; }
+
+    Instant recordedAt() { return Instant.now(clock); }
+}
+```
+
+Like `Edicts`, the provided clock is not a definition: it does not appear in
+`definitions()`, `beanTypes()` or `beans()`, is never proxied or given lifecycle hooks, and
+does not count as a banner subject. Use `Clock.fixed(...)` for deterministic times in tests;
+each realm takes the clock configured on its own builder, so realms never share custom
+clocks.
 
 ## Writing a kingdom
 
@@ -291,6 +322,10 @@ Rules of the road:
   YAML fails with `REALM-CFG-003`. `Edicts` is injectable into any Guild (a provided bean
   excluded from definitions/beans/banner/lifecycle); missing or blank keys fail
   `REALM-CFG-004`, wrong shapes or failed conversions fail `REALM-CFG-005`.
+- **Clock:** a `java.time.Clock` framework bean defaults to `Clock.systemUTC()` and is
+  replaced via `Realm.builder().clock(Clock)`; inject it into any Guild (singleton or
+  prototype). Like other provided beans it is excluded from definitions/beans/banner/
+  lifecycle, and each realm takes its clock from its own builder.
 - **Unknown methods / statuses:** exact paths and `{var}` segments only. No query
   binding, validation, filters, auth, etc. yet — those are later milestones.
 
@@ -365,6 +400,9 @@ The tests cover:
   flatten collisions, null/child conflicts, timestamps, non-scalar lists), typed lookups and
   `REALM-CFG-003`/`004`/`005`, `Edicts` injection into singleton and prototype Guilds,
   provided-bean container rules and preserved `RealmDispute` codes,
+- testable clock: fixed and custom-zone injection, default `Clock.systemUTC()`, per-realm
+  clock isolation, prototype injection, `handle.bean(Clock.class)` identity, banner-count
+  exclusion and null rejection,
 - public `@RoyalDecree` on a prototype rejected with `REALM-HTTP-005` (private decree methods ignored),
   and post-close lookups throwing `IllegalStateException` while diagnostics stay readable,
 - `final` Guild / `public final`, package-private, protected or `private @UnderSiege` method → `REALM-CAL-001` with startup still succeeding,

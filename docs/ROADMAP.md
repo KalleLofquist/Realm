@@ -56,7 +56,7 @@ something you design with rather than fear.
 ## The road
 
 Status: **M0 — The Proclamation is complete (walking skeleton). M1 — The Founding is in
-progress (container and configuration increments landed).**
+progress (container, configuration and clock increments landed).**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -113,7 +113,11 @@ Progress:
   with duplicate-key rejection, dotted flattening, null removal/subtree semantics,
   same-resource conflict and cyclic-anchor detection; `REALM-CFG-003`/`004`/`005`;
   provided-bean container support preserving `RealmDispute` codes from Guild constructors.
-- Remaining: testable clock, JUnit 5 test harness.
+- ✅ Clock increment: per-realm `java.time.Clock` provided bean defaulting to
+  `Clock.systemUTC()`, overridable with `Realm.builder().clock(Clock)` (null rejected) and
+  injectable into singleton and prototype Guilds; `handle.bean(Clock.class)` returns the
+  same instance; excluded from definitions/beans/banner/lifecycle.
+- Remaining: JUnit 5 test harness.
 
 ### M2 — The Royal Court
 HTTP: an abstracted embedded server (JDK `HttpServer` first), routing with path
