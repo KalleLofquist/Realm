@@ -1,0 +1,4 @@
+edicts:
+  a.b: one
+  a:
+    b: two

@@ -1,0 +1,5 @@
+edicts:
+  provider: prod
+  open: false
+  prodOnly: "prod-only"
+  removedInProfile: restored
