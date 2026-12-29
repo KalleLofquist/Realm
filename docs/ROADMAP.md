@@ -56,7 +56,7 @@ something you design with rather than fear.
 ## The road
 
 Status: **M0 — The Proclamation is complete (walking skeleton). M1 — The Founding is in
-progress (container increment landed).**
+progress (container and configuration increments landed).**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -105,8 +105,15 @@ Progress:
   concurrent prototype lookups; `REALM-HTTP-005` for public `@RoyalDecree` methods on
   prototypes;
   post-close lookups throw `IllegalStateException`.
-- Remaining: YAML configuration with env overrides and profiles, testable clock,
-  JUnit 5 test harness.
+- ✅ Configuration increment: classpath `realm.yml` plus ordered `realm-{profile}.yml`
+  overlays and `REALM_*` environment overrides; profile selection via
+  `Realm.builder().profiles(...)`, `realm.profiles.active` or `REALM_PROFILES_ACTIVE`,
+  validated names and fail-fast missing profile resources; immutable injectable `Edicts`
+  service with typed/default lookups and `keys()`/`profiles()`; SnakeYAML `SafeConstructor`
+  with duplicate-key rejection, dotted flattening, null removal/subtree semantics,
+  same-resource conflict and cyclic-anchor detection; `REALM-CFG-003`/`004`/`005`;
+  provided-bean container support preserving `RealmDispute` codes from Guild constructors.
+- Remaining: testable clock, JUnit 5 test harness.
 
 ### M2 — The Royal Court
 HTTP: an abstracted embedded server (JDK `HttpServer` first), routing with path

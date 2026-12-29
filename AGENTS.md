@@ -29,8 +29,8 @@ the internals.
   overrides in `~/.gradle/gradle.properties`. `GradlePropertiesSanityTest` enforces this.
 - `sun.misc.Unsafe` proprietary-API compiler warnings from `ProxyFactory` are expected.
 - Tests run with `maxParallelForks = 1`. Do not parallelise forks: tests mutate JVM-wide
-  system properties (`realm.calamities.dragon-attack.probability`, `realm.banner`) and
-  capture `System.out`. Save/restore properties in `@AfterEach`.
+  system properties (`realm.calamities.dragon-attack.probability`, `realm.banner`,
+  `realm.profiles.active`) and capture `System.out`. Save/restore properties in `@AfterEach`.
 - Do not disable tests (`@Disabled`). Fix the behavior or the test.
 - A clean exercise of the full suite should end with 0 failures and 0 skipped.
 
@@ -42,7 +42,7 @@ the internals.
 - Public API annotations/types: `@Kingdom`, `@Guild`, `@RoyalDecree`, `@UnderSiege`,
   `@Qualifier`, `Scope`, `@OnCoronation`, `@OnAbdication`, `Calamity`, `Banner`,
   `HttpMethod`, `Realm`, `RealmHandle`, `RealmDispute`, `DragonAttackException`,
-  `Interception`, `Invocation`.
+  `Interception`, `Invocation`, `Edicts`.
 - Keep the medieval vocabulary in names, diagnostics and messages; technical names in
   `technical()` fields and cause lines.
 
@@ -95,6 +95,38 @@ the internals.
 - Test fixtures: put each `@Kingdom` and its Guilds in their own package (sibling
   subpackages, e.g. `fixtures/privatehelper/helper` vs `fixtures/privatehelper/besieged`)
   so one scan never picks up another fixture's Guilds.
+
+### Configuration (Royal Edicts)
+
+- Loading happens before scanning/container creation: classpath `realm.yml` (optional) →
+  active `realm-{profile}.yml` in order (a missing profile resource fails boot) → `REALM_*`
+  environment overrides highest (strip `REALM_`, lowercase `Locale.ROOT`, `_` → `.`; skip
+  blank/leading-dot/trailing-dot/double-dot keys; `REALM_PROFILES_ACTIVE` is reserved).
+  Profile selection: explicit `Realm.Builder.profiles(...)` (empty list = none) > non-blank
+  `realm.profiles.active` system property > non-blank `REALM_PROFILES_ACTIVE`; names are
+  trimmed, deduped, validated against `[A-Za-z0-9_-]+` (property/env values are
+  comma-separated).
+- YAML uses SnakeYAML `SafeConstructor` with duplicate-key rejection; root must be a
+  mapping (empty/null allowed); nested mappings flatten to dotted keys; leaf values are
+  strings or lists of scalars; numbers/booleans normalize via `toString()`. Reject with
+  `REALM-CFG-003`: non-string-like/blank keys, nested lists/maps or null list elements,
+  cyclic anchor mappings, flatten collisions, same-resource null-vs-`key.*` conflicts,
+  unquoted timestamp scalars, unsupported scalar types, malformed YAML, non-mapping roots.
+  A `null` value in a layer removes that key and its `key.*` subtree from earlier layers.
+  Env overrides add/replace string keys (they cannot remove or create lists).
+- `Edicts` is immutable/thread-safe and injected as a framework-provided bean via
+  `Container`'s 4-arg constructor (exact requested type only, qualifiers ignored, provided
+  wins over an exact-type Guild candidate; excluded from definitions/beanTypes/beans/banner/
+  lifecycle/interception). Keys are exact, case-sensitive and not trimmed. Every getter
+  overload rejects blank keys with `REALM-CFG-004` (and missing required keys);
+  `has(blank)` returns false. Wrong shape or failed conversion is `REALM-CFG-005`. Guild
+  constructor `RealmDispute` is rethrown unchanged so config codes survive; all other
+  constructor failures remain `REALM-DI-005`.
+- Test classpath has a root `realm.yml` plus `realm-{profile}.yml` resources (including
+  malformed profiles for boot-failure tests); keep it valid because every realm-booting
+  test loads it. Save/restore `realm.profiles.active` in `@AfterEach`. Loader unit tests
+  use the package-private seam with injected resource/env maps (env cannot be mutated in
+  the JVM), and root `REALM_*` variables in a developer shell can affect boot tests.
 
 ### Interception seam
 

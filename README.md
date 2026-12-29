@@ -8,12 +8,13 @@ in**. Applications are `@Kingdom` classes, services are `@Guild` classes, HTTP r
 
 The medieval vocabulary is the personality. Underneath it is a plain Java 25 framework:
 constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JDK's
-`HttpServer` on virtual threads, and Jackson.
+`HttpServer` on virtual threads, Jackson and SnakeYAML.
 
 **Status:** M0 "The Proclamation" is complete; **M1 "The Founding" is in progress**. The
 real container has landed — singleton and prototype scopes, bean names, one qualifier,
-lifecycle hooks and the associated diagnostics. YAML configuration, a testable clock and
-the JUnit 5 harness follow. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
+lifecycle hooks and the associated diagnostics — together with YAML configuration
+(`Edicts`), profiles and environment overrides. A testable clock and the JUnit 5 harness
+follow. See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
 
@@ -113,6 +114,9 @@ $env:JAVA_TOOL_OPTIONS = "-Drealm.calamities.dragon-attack.probability=1.0"  # a
 | `Realm.builder().banner(Banner)` | `realm.banner` property, else console-dependent | `VERBOSE`, `QUIET` (log lines only) or `OFF`. |
 | `-Drealm.banner=VERBOSE\|QUIET\|OFF` | `VERBOSE` with a console, `QUIET` without; invalid values fall back to `VERBOSE` | Banner mode when the builder does not set one. |
 | `-Drealm.calamities.dragon-attack.probability=0.05` | `0.05` | Per-call dragon probability, `0.0`–`1.0`. |
+| `Realm.builder().profiles(String...)` | `realm.profiles.active` property, else `REALM_PROFILES_ACTIVE` env, else none | Active profiles (comma-separated in property/env). Calling with no arguments selects no profiles and overrides the property/env. |
+| `-Drealm.profiles.active=dev,prod` | none | Comma-separated active profiles when the builder does not set any. |
+| `REALM_<UPPER_SNAKE>` env | none | Edict overrides at the highest precedence: strip `REALM_`, lowercase, replace `_` with `.` (`REALM_TREASURY_TAX_RATE` → `treasury.tax.rate`). `REALM_PROFILES_ACTIVE` is reserved. |
 
 ```java
 try (RealmHandle realm = Realm.builder()
@@ -128,6 +132,70 @@ try (RealmHandle realm = Realm.builder()
 container (running `@OnAbdication` hooks on already-created singletons in reverse creation
 order) and is idempotent; no non-daemon threads are left behind. After `close()`, bean
 lookups throw `IllegalStateException` while `diagnostics()` remains readable.
+
+### Royal Edicts (YAML configuration)
+
+Configuration lives on the classpath as `realm.yml`, optionally overridden by
+`realm-{profile}.yml` files for active profiles. Later profiles override earlier ones and
+`REALM_*` environment variables override everything. Profiles are selected by
+`Realm.builder().profiles(...)` (an empty call selects none), otherwise the
+`realm.profiles.active` system property, otherwise `REALM_PROFILES_ACTIVE`. Builder
+arguments and property/env values are trimmed and deduplicated (property/env values are
+comma-separated), and names must match `[A-Za-z0-9_-]+`. A missing `realm.yml` is fine
+(empty edicts); a selected profile without its `realm-{profile}.yml` resource fails boot
+with `REALM-CFG-003`.
+
+```yaml
+# realm.yml
+treasury:
+  tax:
+    rate: 0.1
+  coins:
+    - gold
+    - silver
+```
+
+```yaml
+# realm-prod.yml
+treasury:
+  tax:
+    rate: 0.2
+  coins: null   # removes treasury.coins inherited from realm.yml
+```
+
+Nested mappings flatten to dot-separated keys. Values are strings, numbers, booleans or
+lists of scalars (numbers and booleans are read as text; quote timestamps such as
+`"2026-01-01"` to keep them as strings). Keys are exact, case-sensitive and never
+trimmed. Lists are read with `getList`; scalars with `get` and the typed getters. In a
+later layer, `null` removes that key and any inherited keys beneath `key.`. Duplicate
+keys, non-mapping roots, cyclic anchors, unsupported/nested list values, timestamps left
+unquoted, flatten collisions and null-vs-child conflicts in one resource all fail boot
+with `REALM-CFG-003`. Environment override names are mapped by stripping `REALM_`,
+lowercasing and turning `_` into `.` (`REALM_TREASURY_TAX_RATE` overrides
+`treasury.tax.rate`); their values are strings.
+
+Inject `Edicts` into any Guild:
+
+```java
+@Guild
+public class TreasuryGuild {
+    private final Edicts edicts;
+
+    public TreasuryGuild(Edicts edicts) { this.edicts = edicts; }
+
+    double taxRate() { return edicts.getDouble("treasury.tax.rate", 0.05); }
+}
+```
+
+`Edicts` is immutable and thread-safe: `has`, `get` and typed getters (`getInt`, `getLong`,
+`getDouble`, `getBoolean`) plus `getList`, each with a default overload; `profiles()` and
+`keys()` inspect the active profiles and sorted configured keys. Missing required keys and
+blank keys on getters throw `REALM-CFG-004`; wrong shapes (a list passed to `get`, a
+scalar passed to `getList`) and unconvertible numbers/booleans throw `REALM-CFG-005`.
+`Edicts` is a framework-provided bean: it is not listed in `definitions()`, `beanTypes()`
+or `beans()`, is never proxied or given lifecycle hooks, and is available to singleton and
+prototype Guilds alike. A `RealmDispute` thrown from a Guild constructor keeps its code
+(for example a missing edict's `REALM-CFG-004`) instead of becoming `REALM-DI-005`.
 
 ## Writing a kingdom
 
@@ -212,6 +280,17 @@ Rules of the road:
 - **Lookups:** `RealmHandle.bean(...)` and `Container.get(...)` return cached singletons and
   fresh prototypes; an unknown name or type throws `REALM-DI-001`. After `close()` lookups
   throw `IllegalStateException`; `diagnostics()` stays readable.
+- **Configuration:** classpath `realm.yml` (optional) and ordered `realm-{profile}.yml`
+  overlays merge, then `REALM_*` environment variables override everything (`REALM_` is
+  stripped, names are lowercased and `_` becomes `.`; `REALM_PROFILES_ACTIVE` is reserved).
+  Active profiles come from `Realm.builder().profiles(...)` (empty selects none), else
+  `-Drealm.profiles.active`, else `REALM_PROFILES_ACTIVE`; names match `[A-Za-z0-9_-]+`
+  and a missing profile resource fails boot. Nested maps flatten to dotted keys; values
+  are strings or scalar lists; `null` removes a key and its `key.*` subtree from earlier
+  layers; malformed, duplicate-key, non-mapping, cyclic-anchor, timestamp and conflicting
+  YAML fails with `REALM-CFG-003`. `Edicts` is injectable into any Guild (a provided bean
+  excluded from definitions/beans/banner/lifecycle); missing or blank keys fail
+  `REALM-CFG-004`, wrong shapes or failed conversions fail `REALM-CFG-005`.
 - **Unknown methods / statuses:** exact paths and `{var}` segments only. No query
   binding, validation, filters, auth, etc. yet — those are later milestones.
 
@@ -240,6 +319,9 @@ delivered by the Royal Advisor. Examples:
 | `REALM-CAL-002` | Dragon attack (HTTP 503) |
 | `REALM-CAL-003` | Unexpected proxy-generation failure — emitted as a warning, startup continues unwrapped |
 | `REALM-CFG-001` / `002` | Invalid `@Kingdom` setup / invalid dragon probability property |
+| `REALM-CFG-003` | Invalid configuration source, profile or YAML (`realm.yml` / `realm-{profile}.yml`) |
+| `REALM-CFG-004` | Required edict key missing or blank |
+| `REALM-CFG-005` | Edict value has the wrong shape or cannot be converted to the requested type |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config (including a public `@RoyalDecree` on a prototype Guild), bind failure |
 | `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
 
@@ -277,6 +359,12 @@ The tests cover:
   coronation (`REALM-DI-008`) with cleanup, throwing abdication (WARN `REALM-DI-009`) and
   idempotent `close()`, hooks on real instances, and package-private hooks on besieged Guilds
   emitting `REALM-CAL-001`,
+- YAML configuration: base/profile merges and override order, null removal and subtree
+  removal, environment overrides and degenerate names, profile selection precedence and
+  validation, YAML edge cases (malformed, duplicate keys, non-mapping root, cyclic anchors,
+  flatten collisions, null/child conflicts, timestamps, non-scalar lists), typed lookups and
+  `REALM-CFG-003`/`004`/`005`, `Edicts` injection into singleton and prototype Guilds,
+  provided-bean container rules and preserved `RealmDispute` codes,
 - public `@RoyalDecree` on a prototype rejected with `REALM-HTTP-005` (private decree methods ignored),
   and post-close lookups throwing `IllegalStateException` while diagnostics stay readable,
 - `final` Guild / `public final`, package-private, protected or `private @UnderSiege` method → `REALM-CAL-001` with startup still succeeding,
@@ -311,6 +399,7 @@ dev.realmframework.core.banner     BannerPrinter (startup proclamation)
 dev.realmframework.core.diagnostics  RealmDiagnostic, Advisor, Diagnostics
 dev.realmframework.core.scan       ClassGraph-backed ClassScanner
 dev.realmframework.core.di         Container, constructor injection
+dev.realmframework.core.config     Edicts, EdictsLoader (YAML, profiles, env overrides)
 dev.realmframework.core.proxy      ProxyFactory, BeanProxyState, InterceptorBridge
 dev.realmframework.core.calamity   DragonAttack, UnderSiegeInspector, interceptor
 dev.realmframework.core.http       JdkHttpTransport, Router, Route, HttpDispatcher
