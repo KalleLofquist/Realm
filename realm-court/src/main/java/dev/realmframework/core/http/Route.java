@@ -33,6 +33,8 @@ public final class Route {
     private final String pathPattern;
     private final List<Segment> segments;
     private final List<String> variableNames;
+    /** Actual parameter indices (into the full parameter array) for each path variable, in order. */
+    private final List<Integer> pathVariableIndices;
     private final Object beanInstance;
     private final Method method;
     private final Class<?>[] parameterTypes;
@@ -40,13 +42,15 @@ public final class Route {
     private final List<QueryParamBinding> queryParamBindings;
 
     private Route(HttpMethod httpMethod, String pathPattern, List<Segment> segments,
-                  List<String> variableNames, Object beanInstance, Method method,
+                  List<String> variableNames, List<Integer> pathVariableIndices,
+                  Object beanInstance, Method method,
                   Class<?>[] parameterTypes, int bodyParamIndex,
                   List<QueryParamBinding> queryParamBindings) {
         this.httpMethod = httpMethod;
         this.pathPattern = pathPattern;
         this.segments = segments;
         this.variableNames = variableNames;
+        this.pathVariableIndices = pathVariableIndices;
         this.beanInstance = beanInstance;
         this.method = method;
         this.parameterTypes = parameterTypes;
@@ -74,6 +78,7 @@ public final class Route {
         // Separate query params from positional (path/body) params
         List<QueryParamBinding> queryParamBindings = new ArrayList<>();
         List<Integer> positionalIndices = new ArrayList<>();
+        Set<String> seenQueryNames = new HashSet<>();
 
         for (int i = 0; i < parameters.length; i++) {
             QueryParam qp = parameters[i].getAnnotation(QueryParam.class);
@@ -83,6 +88,10 @@ public final class Route {
                     throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
                             + method.getName() + "(): @QueryParam on parameter " + i
                             + " has a blank name. Provide a non-blank query parameter name.");
+                }
+                if (!seenQueryNames.add(name)) {
+                    throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
+                            + method.getName() + "() declares duplicate @QueryParam name '" + name + "'.");
                 }
                 if (!isSupportedPathType(parameterTypes[i])) {
                     throw configError("@RoyalDecree method " + method.getDeclaringClass().getName() + "#"
@@ -135,8 +144,10 @@ public final class Route {
         } catch (RuntimeException ignored) {
             // Public methods on public classes do not need it.
         }
+        // The first pathParamCount positional indices map one-to-one with variableNames.
+        List<Integer> pathVariableIndices = List.copyOf(positionalIndices.subList(0, pathParamCount));
         return new Route(httpMethod, path, List.copyOf(segments), List.copyOf(variableNames),
-                beanInstance, method, parameterTypes, bodyParamIndex,
+                pathVariableIndices, beanInstance, method, parameterTypes, bodyParamIndex,
                 List.copyOf(queryParamBindings));
     }
 
@@ -162,6 +173,11 @@ public final class Route {
 
     public List<String> variableNames() {
         return variableNames;
+    }
+
+    /** The actual parameter indices (into the full parameter array) for each path variable, in declaration order. */
+    public List<Integer> pathVariableIndices() {
+        return pathVariableIndices;
     }
 
     List<Segment> segments() {

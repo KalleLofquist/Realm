@@ -98,9 +98,10 @@ public final class HttpDispatcher implements HttpRequestHandler {
         Object[] args = new Object[route.parameterTypes().length];
         for (int i = 0; i < route.variableNames().size(); i++) {
             String variableName = route.variableNames().get(i);
+            int paramIdx = route.pathVariableIndices().get(i);
             String rawValue = pathVariables.get(variableName);
             try {
-                args[i] = Route.convertPathValue(rawValue, route.parameterTypes()[i], variableName);
+                args[paramIdx] = Route.convertPathValue(rawValue, route.parameterTypes()[paramIdx], variableName);
             } catch (IllegalArgumentException e) {
                 throw new BadRequestException("Invalid path parameter '{" + variableName + "}': " + e.getMessage());
             }
@@ -166,15 +167,16 @@ public final class HttpDispatcher implements HttpRequestHandler {
 
     private HttpResponse mapInvocationFailure(HttpRequest request, Route route, Throwable cause,
                                               Map<String, String> headers) {
-        HttpRoyalDispute httpDispute = findCause(cause, HttpRoyalDispute.class);
-        if (httpDispute != null) {
-            return error(httpDispute.statusCode(), httpDispute.code(), httpDispute.getMessage(), headers);
-        }
+        // Dragon attack always wins: 503 + X-Realm-Calamity regardless of what the Guild would have thrown.
         DragonAttackException dragon = findCause(cause, DragonAttackException.class);
         if (dragon != null) {
             headers.put(CALAMITY_HEADER, "DRAGON_ATTACK");
             RealmDiagnostic diagnostic = dragon.diagnostic();
             return error(503, diagnostic.code(), diagnostic.medieval(), headers);
+        }
+        HttpRoyalDispute httpDispute = findCause(cause, HttpRoyalDispute.class);
+        if (httpDispute != null) {
+            return error(httpDispute.statusCode(), httpDispute.code(), httpDispute.getMessage(), headers);
         }
         RealmDispute dispute = findCause(cause, RealmDispute.class);
         if (dispute != null) {
@@ -212,6 +214,11 @@ public final class HttpDispatcher implements HttpRequestHandler {
     /**
      * Parses a raw query string (without the leading '?') into a name-to-value map.
      * Values are percent-decoded as UTF-8. Returns an empty map if rawQuery is null or empty.
+     * Malformed percent-encoding in a name or value throws {@link BadRequestException} (400).
+     *
+     * <p>Note: {@link java.net.URLDecoder} treats {@code '+'} as a space (form encoding);
+     * in a URI query string {@code '+'} is technically a literal plus. This is a known
+     * limitation accepted for M2 and may be corrected in a later milestone.
      */
     private static Map<String, String> parseQueryString(String rawQuery) {
         Map<String, String> result = new LinkedHashMap<>();
@@ -236,11 +243,16 @@ public final class HttpDispatcher implements HttpRequestHandler {
         return result;
     }
 
+    /**
+     * Percent-decodes one query string component as UTF-8.
+     *
+     * @throws BadRequestException on malformed percent-encoding
+     */
     private static String decodeQueryComponent(String s) {
         try {
             return URLDecoder.decode(s, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {
-            return s; // malformed percent-encoding; return as-is
+            throw new BadRequestException("Malformed percent-encoding in query string: " + s);
         }
     }
 

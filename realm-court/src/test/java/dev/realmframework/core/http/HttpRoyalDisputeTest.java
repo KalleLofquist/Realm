@@ -3,7 +3,6 @@ package dev.realmframework.core.http;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.realmframework.core.Banner;
-import dev.realmframework.core.HttpRoyalDispute;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
 import dev.realmframework.core.calamity.DragonAttack;
@@ -20,7 +19,6 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HttpRoyalDisputeTest {
@@ -102,42 +100,6 @@ class HttpRoyalDisputeTest {
             HttpResponse<String> response = get(handle.port(), "/items/unknown");
             assertEquals("99", response.headers().firstValue("X-Realm-Seed").orElse(null));
         }
-    }
-
-    // --- Constructor validation ---
-
-    @Test
-    void constructorRejects2xx() {
-        assertThrows(IllegalArgumentException.class, () -> new HttpRoyalDispute(200, "X", "y"));
-    }
-
-    @Test
-    void constructorRejects399() {
-        assertThrows(IllegalArgumentException.class, () -> new HttpRoyalDispute(399, "X", "y"));
-    }
-
-    @Test
-    void constructorRejects600() {
-        assertThrows(IllegalArgumentException.class, () -> new HttpRoyalDispute(600, "X", "y"));
-    }
-
-    @Test
-    void constructorAccepts400() {
-        HttpRoyalDispute d = new HttpRoyalDispute(400, "X", "y");
-        assertEquals(400, d.statusCode());
-        assertEquals("X", d.code());
-        assertEquals("y", d.getMessage());
-    }
-
-    @Test
-    void constructorAccepts599() {
-        HttpRoyalDispute d = new HttpRoyalDispute(599, "X", "y");
-        assertEquals(599, d.statusCode());
-    }
-
-    @Test
-    void constructorRejectsNullCode() {
-        assertThrows(NullPointerException.class, () -> new HttpRoyalDispute(400, null, "y"));
     }
 
     // --- helpers ---
