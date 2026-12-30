@@ -33,6 +33,9 @@ public final class DiagnosticCodes {
     public static final String HTTP_BIND_FAILED = "REALM-HTTP-006";
     public static final String HTTP_PAYLOAD_TOO_LARGE = "REALM-HTTP-007";
 
+    public static final String EVT_INVALID_LISTENER = "REALM-EVT-001";
+    public static final String EVT_LISTENER_FAILED = "REALM-EVT-002";
+
     private DiagnosticCodes() {
     }
 }
