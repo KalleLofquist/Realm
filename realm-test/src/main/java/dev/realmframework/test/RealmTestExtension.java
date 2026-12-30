@@ -3,6 +3,8 @@ package dev.realmframework.test;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
 import dev.realmframework.core.config.Edicts;
+import dev.realmframework.guilds.RoyalCalendar;
+import dev.realmframework.guilds.TownCrier;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionConfigurationException;
@@ -96,7 +98,9 @@ public final class RealmTestExtension
         return type == RealmHandle.class
                 || type == Clock.class
                 || type == MutableClock.class
-                || type == Edicts.class;
+                || type == Edicts.class
+                || type == TownCrier.class
+                || type == RoyalCalendar.class;
     }
 
     @Override
@@ -117,6 +121,12 @@ public final class RealmTestExtension
         }
         if (type == Edicts.class) {
             return state.handle().bean(Edicts.class);
+        }
+        if (type == TownCrier.class) {
+            return state.handle().bean(TownCrier.class);
+        }
+        if (type == RoyalCalendar.class) {
+            return state.handle().bean(RoyalCalendar.class);
         }
         throw new ParameterResolutionException(
                 "Unsupported parameter type: " + type.getName());
