@@ -5,6 +5,7 @@ bytebuddy = "1.17.8"
 snakeyaml = "2.7"
 junit = "5.14.5"
 junitPlatform = "1.14.5"
+archunit = "1.4.0"
 
 [libraries]
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
@@ -13,3 +14,4 @@ byte-buddy = { module = "net.bytebuddy:byte-buddy", version.ref = "bytebuddy" }
 snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junitPlatform" }
+archunit = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
