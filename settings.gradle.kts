@@ -5,6 +5,7 @@ plugins {
 rootProject.name = "realm"
 
 include("realm-core")
+include("realm-guilds")
 include("realm-court")
 include("realm-test")
 include("examples:kingdom-treasury")
