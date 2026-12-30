@@ -10,13 +10,14 @@ The medieval vocabulary is the personality. Underneath it is a plain Java 25 fra
 constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JDK's
 `HttpServer` on virtual threads, Jackson and SnakeYAML.
 
-**Status:** M0 "The Proclamation" and M1 "The Founding" are complete; **M2 "The Royal
-Court" is complete**. The framework now ships as two modules — `realm-core` (DI, config,
-scan, diagnostics, calamities) and `realm-court` (HTTP transport, routing, codec, error
-mapping). M2 added `@QueryParam` for binding query-string parameters on `@RoyalDecree`
-methods, and `HttpRoyalDispute` so Guild methods can signal a specific 4xx–5xx status
-directly. The full container, YAML configuration, testable clock and JUnit 5 harness
-(`realm-test`) all remain from M1.
+**Status:** M0 "The Proclamation", M1 "The Founding", M2 "The Royal Court" and **M3 "The
+Guilds" are complete**. The framework now ships as three modules — `realm-core` (DI,
+config, scan, diagnostics, calamities), `realm-court` (HTTP transport, routing, codec,
+error mapping) and `realm-guilds` (Royal Archives, Town Crier, Royal Calendar). M3 added
+`InMemoryArchive` for repository abstractions, `TownCrier` for sync/async events, and
+`RoyalCalendar` for scheduled jobs. M2 added `@QueryParam` and `HttpRoyalDispute`. The
+full container, YAML configuration, testable clock and JUnit 5 harness (`realm-test`) all
+remain from M1.
 See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
@@ -264,6 +265,8 @@ after. Test parameters resolved automatically:
 | `RealmHandle` | The running realm for this test |
 | `MutableClock` / `Clock` | The controllable clock passed to the realm |
 | `Edicts` | The loaded configuration |
+| `TownCrier` | The realm's event bus for this test |
+| `RoyalCalendar` | The realm's job scheduler for this test |
 
 **`MutableClock`** is a thread-safe `java.time.Clock` subclass with `setInstant`,
 `advance(Duration)` (negative durations move time backwards), and `withZone(ZoneId)` which
@@ -311,6 +314,74 @@ public class TreasuryDecree {         // a Guild whose methods are routes
 }
 
 public record Gold(String holder, long amount) {}
+```
+
+### Royal Archives
+
+Extend `InMemoryArchive` as a `@Guild` to get a thread-safe, insertion-ordered
+in-memory repository:
+
+```java
+public record Gold(String holder, long amount) {}
+
+@Guild
+public class GoldArchive extends InMemoryArchive<Gold, String> {
+    @Override
+    protected String idOf(Gold gold) { return gold.holder(); }
+}
+
+@Guild
+public class TreasuryDecree {
+    private final GoldArchive archive;
+    public TreasuryDecree(GoldArchive archive) { this.archive = archive; }
+
+    @RoyalDecree(path = "/treasury/{id}")
+    public Gold getTreasury(String id) {
+        return archive.findById(id).orElseThrow(
+            () -> new HttpRoyalDispute(404, "REALM-HTTP-002", "No treasury for '" + id + "'."));
+    }
+}
+```
+
+### Town Crier
+
+Inject `TownCrier` to broadcast events, and annotate listener methods with `@OnProclamation`:
+
+```java
+@Guild
+public class AuditGuild {
+    private final TownCrier crier;
+    public AuditGuild(TownCrier crier) { this.crier = crier; }
+
+    @RoyalDecree(path = "/treasury/transfer", method = HttpMethod.POST)
+    public Gold transfer(Gold gold) {
+        Gold result = treasury.transfer(gold);
+        crier.proclaim(result);
+        return result;
+    }
+}
+
+@Guild
+public class LedgerGuild {
+    @OnProclamation
+    void recordTransfer(Gold gold) {
+        // record gold transfer in ledger
+    }
+}
+```
+
+### Royal Calendar
+
+Annotate singleton Guild methods with `@CalendarJob` to run them on a schedule:
+
+```java
+@Guild
+public class TaxCollectorGuild {
+    @CalendarJob(fixedRateMillis = 60_000, initialDelayMillis = 5_000)
+    void collectTaxes() {
+        // collect taxes every minute, starting 5 seconds after boot
+    }
+}
 ```
 
 Rules of the road:
@@ -385,6 +456,18 @@ Rules of the road:
   replaced via `Realm.builder().clock(Clock)`; inject it into any Guild (singleton or
   prototype). Like other provided beans it is excluded from definitions/beans/banner/
   lifecycle, and each realm takes its clock from its own builder.
+- **Archives:** `InMemoryArchive<T, ID>` — extend as a `@Guild`, implement
+  `protected abstract ID idOf(T entity)`. Thread-safe, insertion-ordered. `save` returns
+  the entity; `findById` returns `Optional<T>`. No special framework registration needed.
+- **Events (Town Crier):** `@OnProclamation` on singleton `@Guild` methods; one parameter
+  (matched by assignability), non-static, `void`, any visibility. `crier.proclaim(event)`
+  delivers synchronously (stops on first failure); `crier.proclaimAsync(event)` returns
+  `CompletableFuture<Void>` (all listeners attempted). Prototype Guilds may not declare
+  `@OnProclamation` (`REALM-EVT-001`).
+- **Calendar:** `@CalendarJob(fixedRateMillis=…)` or `fixedDelayMillis=…` on singleton
+  methods; non-static, zero parameters, `void`, any visibility. Prototype Guilds may not
+  declare `@CalendarJob` (`REALM-JOB-001`). Throwing jobs emit `REALM-JOB-002` and keep
+  their schedule.
 - **Unknown methods / statuses:** exact paths and `{var}` segments only. No validation,
   filters, auth, etc. yet — those are later milestones.
 
@@ -418,6 +501,10 @@ delivered by the Royal Advisor. Examples:
 | `REALM-CFG-005` | Edict value has the wrong shape or cannot be converted to the requested type |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config (including a public `@RoyalDecree` on a prototype Guild), bind failure |
 | `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
+| `REALM-EVT-001` | Invalid `@OnProclamation` declaration or prototype listener |
+| `REALM-EVT-002` | Async listener failure (WARN; remaining listeners still delivered) |
+| `REALM-JOB-001` | Invalid `@CalendarJob` declaration or prototype job |
+| `REALM-JOB-002` | Calendar job threw during execution (WARN; schedule continues) |
 
 Example (`REALM-CAL-001`):
 
@@ -433,6 +520,7 @@ Example (`REALM-CAL-001`):
 .\gradlew.bat build            # compile + all tests
 .\gradlew.bat :realm-core:test # framework tests only
 .\gradlew.bat :realm-court:test # HTTP/routing tests
+.\gradlew.bat :realm-guilds:test # archives, events, calendar tests
 ```
 
 The tests cover:
@@ -478,6 +566,16 @@ The tests cover:
 - unannotated private helpers on besieged Guilds are allowed; `private @UnderSiege` → `REALM-CAL-001`,
 - concurrent dragon calls (each per-method index used exactly once) and the diagnostic record cap,
 - percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
+- Royal Archives: `InMemoryArchive` thread-safety, insertion order, `save`/`findById`/
+  `findAll`/`deleteById`/`existsById`/`count`/`clear`, null-id rejection.
+- Town Crier: `@OnProclamation` validation (prototype, static, wrong arity, non-void,
+  primitive param `REALM-EVT-001`), sync delivery order and first-failure propagation,
+  async delivery attempting all listeners with `REALM-EVT-002` WARN per failure,
+  post-close `IllegalStateException`.
+- Royal Calendar: `@CalendarJob` validation (prototype, bad config, static, params,
+  non-void `REALM-JOB-001`), fixed-rate and fixed-delay scheduling, throwing job emits
+  `REALM-JOB-002` and continues, `close()` idempotent, post-close `addJob` rejection.
+- `@RealmTest` parameter injection for `TownCrier` and `RoyalCalendar`.
 
 ## Project layout
 
@@ -488,6 +586,7 @@ AGENTS.md                      guide for agents working in this repo
 LICENSE                        Apache License 2.0
 CONTRIBUTING.md                how to build, test and contribute
 realm-core/                    DI · config · scan · diagnostics · calamities
+realm-guilds/                  Royal Archives · Town Crier · Royal Calendar
 realm-court/                   HTTP transport · routing · codec · error mapping
 realm-test/                    JUnit 5 harness (@RealmTest, MutableClock)
 examples/kingdom-treasury/     the demo kingdom
@@ -495,6 +594,9 @@ docs/ROADMAP.md                the road from M0 to 0.1.0
 docs/adr/0001-interception-seam.md  why ByteBuddy delegate-to-instance, and its limits
 .github/                       CI workflow and issue templates
 ```
+
+Dependency direction: `realm-court → realm-guilds → realm-core`. `examples` and
+`realm-test` depend on `realm-court` and receive `realm-guilds` transitively.
 
 Key packages in `realm-core`:
 
@@ -517,6 +619,13 @@ dev.realmframework.core            Realm (entry point), RealmHandle
 dev.realmframework.core.http       JdkHttpTransport, Router, Route, HttpDispatcher
 dev.realmframework.core.spi        HttpTransport, HttpRequest/Response/Handler
 dev.realmframework.core.internal   RealmRuntime
+```
+
+Key packages in `realm-guilds`:
+
+```
+dev.realmframework.guilds          RoyalArchive, InMemoryArchive, TownCrier, @OnProclamation,
+                                   RoyalCalendar, @CalendarJob, registrars
 ```
 
 Key package in `realm-test`:

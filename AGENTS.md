@@ -34,15 +34,17 @@ the internals.
 - Do not disable tests (`@Disabled`). Fix the behavior or the test.
 - A clean exercise of the full suite should end with 0 failures and 0 skipped.
 
-## Project shape (M1 in progress)
+## Project shape (M3 complete)
 
-- Everything lives in `realm-core` under `dev.realmframework.core...`; the demo is
-  `examples/kingdom-treasury`. The module split (`realm-court`, `realm-calamities`, ...)
-  lands with the milestones that own those pieces.
+- M3 ("The Guilds") is complete; later milestones replace or extend the internals.
+  The active modules are `realm-core`, `realm-guilds`, `realm-court`, `realm-test` and
+  `examples/kingdom-treasury`. The module split (`realm-calamities`, ...) lands with the
+  milestones that own those pieces.
 - Public API annotations/types: `@Kingdom`, `@Guild`, `@RoyalDecree`, `@UnderSiege`,
   `@Qualifier`, `Scope`, `@OnCoronation`, `@OnAbdication`, `Calamity`, `Banner`,
   `HttpMethod`, `Realm`, `RealmHandle`, `RealmDispute`, `DragonAttackException`,
-  `Interception`, `Invocation`, `Edicts`.
+  `Interception`, `Invocation`, `Edicts`, `TownCrier`, `@OnProclamation`, `RoyalCalendar`,
+  `@CalendarJob`, `RoyalArchive`, `InMemoryArchive`.
 - Keep the medieval vocabulary in names, diagnostics and messages; technical names in
   `technical()` fields and cause lines.
 
@@ -149,7 +151,8 @@ the internals.
   `ExtensionConfigurationException` with the bad value. `Banner.OFF` default.
 - `MutableClock` is a final `java.time.Clock` subclass; `withZone` returns a view sharing
   the same `AtomicReference<Instant>` — mutations on either side are immediately visible.
-- Test parameters: `RealmHandle`, `Clock`/`MutableClock` (same instance), `Edicts`.
+- Test parameters: `RealmHandle`, `Clock`/`MutableClock` (same instance), `Edicts`,
+  `TownCrier`, `RoyalCalendar`.
 - Keep tests in `dev.realmframework.test`; fixture kingdoms in isolated sibling packages.
 
 ### Interception seam
@@ -187,6 +190,36 @@ the internals.
   idempotent, stops the `HttpServer` and shuts down the virtual-thread executor (no leaked
   non-daemon threads). The transport-level fallback 500 still carries `X-Realm-Seed`.
 
+### Events (Town Crier)
+
+- `TownCrier` is a framework-provided bean: excluded from definitions/beanTypes/beans/
+  banner/lifecycle/interception; exact type only; created by Realm before the container.
+- `@OnProclamation` on singleton methods only; non-static, one non-primitive parameter,
+  void; any visibility; prototype listener fails boot `REALM-EVT-001`; hierarchy scanned
+  with correct Java override rules (private/cross-package-pkg-private kept as separate entries).
+- Sync propagates first failure, stops delivery. Async attempts all listeners; each failure
+  emits WARN `REALM-EVT-002` and completes the future exceptionally with the first failure.
+- After `close()` both `proclaim`/`proclaimAsync` throw `IllegalStateException`.
+- `TownCrierRegistrar.register(container, crier)` registers listeners and calls `freeze()`;
+  registrar is called after `container.initialize()` in Realm.boot.
+
+### Calendar (Royal Calendar)
+
+- `RoyalCalendar` is a framework-provided bean; same exclusions as TownCrier.
+- `@CalendarJob`: exactly one of fixedRateMillis/fixedDelayMillis > 0; initialDelayMillis >= 0;
+  non-static, zero params, void; any visibility; prototype job fails boot `REALM-JOB-001`.
+- Job throw → WARN `REALM-JOB-002`; schedule continues. `close()` idempotent, never throws.
+- `RoyalCalendarRegistrar.register(container, calendar)` adds pending jobs; `calendar.start()`
+  is called by Realm after the banner.
+- `addJob` after `start()` throws `IllegalStateException`.
+- Realm boot/close order: transport → calendar → townCrier → container.
+
+### Archives (Royal Archives)
+
+- `RoyalArchive<T, ID>` and `InMemoryArchive<T, ID>` are in `realm-guilds` and have no
+  associated diagnostic codes. No special registration — just a `@Guild` subclass.
+- `InMemoryArchive` is thread-safe; `idOf` returning null throws `IllegalArgumentException`.
+
 ### Determinism and calamities
 
 - `DragonAttack.fires(seed, signature, callIndex, probability)` is a pure function
@@ -213,7 +246,12 @@ the internals.
   types, an ORM, transaction management, hot reload, an annotation processor, HTTP/2, its
   own TLS stack, a Spring-compatible API. Spring integration is not a current roadmap
   goal; do not add it (or re-open that non-goal) unless the roadmap is explicitly changed.
-- M0 is intentionally thin; keep changes small and in the existing style.
+- Module dependency direction: `realm-court → realm-guilds → realm-core`. `realm-test`
+  and `examples` depend on `realm-court` (guilds transitive).
+- Diagnostic codes include: `REALM-DI-001`–`009`, `REALM-CAL-001`–`003`,
+  `REALM-CFG-001`–`005`, `REALM-HTTP-001`–`007`, `REALM-EVT-001`–`002`,
+  `REALM-JOB-001`–`002`. All codes live in `DiagnosticCodes`; never rename or renumber.
+- Keep changes small and in the existing style; do not build M4+ features early.
 
 ## Workflow
 

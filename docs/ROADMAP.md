@@ -55,7 +55,7 @@ something you design with rather than fear.
 
 ## The road
 
-Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete.**
+Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete. M3 — The Guilds is complete.**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -139,9 +139,29 @@ Shipped:
   a specific 4xx–5xx HTTP status code with a diagnostic code and message. Dragon attack
   always takes precedence (503 + `X-Realm-Calamity`).
 
-### M3 — The Guilds
+### M3 — The Guilds ✅
 The Town Crier (sync and async events), the Royal Calendar (fixed-rate and fixed-delay
 jobs), and Royal Archives (repository abstractions with an in-memory implementation).
+
+Shipped:
+- `realm-guilds` module (`dev.realmframework.guilds`) depending on `realm-core`;
+  consumed transitively via `realm-court`.
+- Royal Archives: `RoyalArchive<T, ID>` interface and `InMemoryArchive<T, ID>` abstract
+  base class; users subclass as a `@Guild` and implement `protected abstract ID idOf(T entity)`.
+  Thread-safe, insertion-ordered; `save` / `findById` / `findAll` / `deleteById` /
+  `existsById` / `count` / `clear`.
+- Town Crier: `TownCrier` framework-provided bean (injectable like `Edicts`/`Clock`);
+  `proclaim(Object)` delivers synchronously (stops at first failure) and
+  `proclaimAsync(Object)` delivers asynchronously via a virtual-thread executor (all
+  listeners attempted; failures emit `REALM-EVT-002`). `@OnProclamation` marks singleton
+  Guild listener methods; matched by event assignability; deterministic delivery order.
+- Royal Calendar: `RoyalCalendar` framework-provided bean backed by a single daemon
+  scheduler thread; `@CalendarJob(fixedRateMillis/fixedDelayMillis/initialDelayMillis)`
+  on singleton Guild methods; throwing jobs emit `REALM-JOB-002` and keep their schedule;
+  started after boot, stopped at close.
+- `@RealmTest` now resolves `TownCrier` and `RoyalCalendar` as test parameters.
+- Diagnostics: `REALM-EVT-001/002` (listener validation/failure) and
+  `REALM-JOB-001/002` (job validation/failure).
 
 ### M4 — The Calamities
 The chaos engine: all seven calamities, per-guild and per-method targeting via
