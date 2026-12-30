@@ -23,7 +23,8 @@ import java.time.format.DateTimeParseException;
 /**
  * JUnit 5 extension backing {@link RealmTest}. Boots a fresh realm before each test
  * method and closes it after. Resolves {@link RealmHandle}, {@link MutableClock},
- * {@link Clock} and {@link Edicts} as test method parameters.
+ * {@link Clock}, {@link Edicts}, {@link dev.realmframework.guilds.TownCrier} and
+ * {@link dev.realmframework.guilds.RoyalCalendar} as test method parameters.
  *
  * <p>Use via {@link RealmTest} — do not register this extension directly.
  */

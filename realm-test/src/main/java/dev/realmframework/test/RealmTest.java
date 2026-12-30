@@ -20,6 +20,8 @@ import java.lang.annotation.Target;
  *   <li>{@link dev.realmframework.core.RealmHandle} — the running realm</li>
  *   <li>{@link MutableClock} or {@link java.time.Clock} — the shared controllable clock</li>
  *   <li>{@link dev.realmframework.core.config.Edicts} — the loaded configuration</li>
+ *   <li>{@link dev.realmframework.guilds.TownCrier} — the realm's event bus</li>
+ *   <li>{@link dev.realmframework.guilds.RoyalCalendar} — the realm's job scheduler</li>
  * </ul>
  *
  * <p>The clock starts at {@link #startInstant()} (default: epoch UTC). Active profiles are
