@@ -23,6 +23,10 @@ import dev.realmframework.core.internal.RealmRuntime;
 import dev.realmframework.core.scan.ClassGraphScanner;
 import dev.realmframework.core.spi.ClassScanner;
 import dev.realmframework.core.spi.HttpTransport;
+import dev.realmframework.guilds.RoyalCalendar;
+import dev.realmframework.guilds.RoyalCalendarRegistrar;
+import dev.realmframework.guilds.TownCrier;
+import dev.realmframework.guilds.TownCrierRegistrar;
 
 import java.time.Clock;
 import java.util.ArrayList;
@@ -161,9 +165,17 @@ public final class Realm {
         InterceptionFactory interceptionFactory = (beanClass, displayName) ->
                 new DragonAttackInterceptor(config.seed, dragonProbability, beanClass, displayName,
                         TerminalInterception.INSTANCE);
+
+        TownCrier townCrier = new TownCrier(diagnostics);
+        RoyalCalendar calendar = new RoyalCalendar(diagnostics);
+
         Container container = new Container(guildTypes, diagnostics, interceptionFactory,
-                Map.of(Edicts.class, edicts, Clock.class, config.clock));
+                Map.of(Edicts.class, edicts, Clock.class, config.clock,
+                        TownCrier.class, townCrier, RoyalCalendar.class, calendar));
         container.initialize();
+
+        TownCrierRegistrar.register(container, townCrier);
+        RoyalCalendarRegistrar.register(container, calendar);
 
         HttpTransport transport = null;
         try {
@@ -185,7 +197,8 @@ public final class Realm {
             BannerPrinter.State state = new BannerPrinter.State(
                     container.definitions().size(), port, config.seed, dragonProbability, dragonTargets);
             BannerPrinter.print(state, bannerMode, System.out);
-            return new RealmRuntime(port, config.seed, transport, container, diagnostics);
+            calendar.start();
+            return new RealmRuntime(port, config.seed, transport, calendar, townCrier, container, diagnostics);
         } catch (RuntimeException | Error e) {
             try {
                 if (transport != null) {
@@ -193,9 +206,18 @@ public final class Realm {
                 }
             } catch (RuntimeException | Error closeFailure) {
                 e.addSuppressed(closeFailure);
-            } finally {
-                container.close();
             }
+            try {
+                calendar.close();
+            } catch (RuntimeException | Error closeFailure) {
+                e.addSuppressed(closeFailure);
+            }
+            try {
+                townCrier.close();
+            } catch (RuntimeException | Error closeFailure) {
+                e.addSuppressed(closeFailure);
+            }
+            container.close();
             throw e;
         }
     }

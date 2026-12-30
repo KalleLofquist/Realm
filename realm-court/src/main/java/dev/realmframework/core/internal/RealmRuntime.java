@@ -4,6 +4,8 @@ import dev.realmframework.core.RealmHandle;
 import dev.realmframework.core.di.Container;
 import dev.realmframework.core.diagnostics.Diagnostics;
 import dev.realmframework.core.spi.HttpTransport;
+import dev.realmframework.guilds.RoyalCalendar;
+import dev.realmframework.guilds.TownCrier;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -20,14 +22,19 @@ public final class RealmRuntime implements RealmHandle {
     private final int port;
     private final long seed;
     private final HttpTransport transport;
+    private final RoyalCalendar calendar;
+    private final TownCrier townCrier;
     private final Container container;
     private final Diagnostics diagnostics;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
-    public RealmRuntime(int port, long seed, HttpTransport transport, Container container, Diagnostics diagnostics) {
+    public RealmRuntime(int port, long seed, HttpTransport transport, RoyalCalendar calendar,
+                        TownCrier townCrier, Container container, Diagnostics diagnostics) {
         this.port = port;
         this.seed = seed;
         this.transport = Objects.requireNonNull(transport, "transport");
+        this.calendar = Objects.requireNonNull(calendar, "calendar");
+        this.townCrier = Objects.requireNonNull(townCrier, "townCrier");
         this.container = Objects.requireNonNull(container, "container");
         this.diagnostics = Objects.requireNonNull(diagnostics, "diagnostics");
     }
@@ -68,11 +75,10 @@ public final class RealmRuntime implements RealmHandle {
     @Override
     public void close() {
         if (closed.compareAndSet(false, true)) {
-            try {
-                transport.close();
-            } finally {
-                container.close();
-            }
+            try { transport.close(); } catch (RuntimeException | Error ignored) {}
+            try { calendar.close(); } catch (RuntimeException | Error ignored) {}
+            try { townCrier.close(); } catch (RuntimeException | Error ignored) {}
+            container.close(); // runs @OnAbdication hooks; never throws
         }
     }
 }

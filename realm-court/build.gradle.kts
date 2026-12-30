@@ -1,7 +1,7 @@
 dependencies {
-    // api so that realm-core types (@Guild, @RoyalDecree, RealmHandle, Edicts, etc.)
-    // are transitively visible to application code that depends only on realm-court.
+    // api so realm-core and realm-guilds types are transitively visible to application code.
     api(project(":realm-core"))
+    api(project(":realm-guilds"))
     implementation(libs.jackson.databind)
 
     testImplementation(project(":realm-test"))
