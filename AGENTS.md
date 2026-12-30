@@ -32,7 +32,16 @@ the internals.
   system properties (`realm.calamities.dragon-attack.probability`, `realm.banner`,
   `realm.profiles.active`) and capture `System.out`. Save/restore properties in `@AfterEach`.
 - Do not disable tests (`@Disabled`). Fix the behavior or the test.
+  `AgentsInvariantTest` enforces this automatically — it scans all `src/test/` Java files
+  and fails the build if any contain `@Disabled`.
 - A clean exercise of the full suite should end with 0 failures and 0 skipped.
+- **Module boundary tests:** `ArchitectureBoundaryTest` exists in both `realm-core` and
+  `realm-guilds` (using ArchUnit). These fail the build if a module imports types from a
+  module it must not depend on. If you add a new module with a strict boundary, add a
+  corresponding `ArchitectureBoundaryTest` in that module.
+- **Kingdom fixture isolation:** `AgentsInvariantTest.noTestKingdomPackageCollisions`
+  scans all test-source `@Kingdom` classes and fails if any two share a package prefix.
+  Every new test fixture `@Kingdom` must be in its own unique leaf package.
 
 ## Project shape (M3 complete)
 

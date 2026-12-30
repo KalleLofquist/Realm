@@ -576,6 +576,14 @@ The tests cover:
   non-void `REALM-JOB-001`), fixed-rate and fixed-delay scheduling, throwing job emits
   `REALM-JOB-002` and continues, `close()` idempotent, post-close `addJob` rejection.
 - `@RealmTest` parameter injection for `TownCrier` and `RoyalCalendar`.
+- **Module boundary enforcement** (`ArchitectureBoundaryTest` in `realm-core` and `realm-guilds`):
+  `realm-core` must not import `realm-guilds`, `realm-court` or `realm-test` types;
+  `realm-guilds` must not import `realm-court` or `realm-test` types. These rules use
+  ArchUnit and fail the build the moment an import violates the dependency direction.
+- **AGENTS.md invariant meta-tests** (`AgentsInvariantTest` in `realm-core`): no `@Disabled`
+  anywhere in test sources; no machine-specific `org.gradle.java.installations.paths` in
+  production sources; no two `@Kingdom` test fixtures share a package prefix (prevents
+  ClassGraph scan cross-contamination).
 
 ## Project layout
 
