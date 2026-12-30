@@ -36,6 +36,9 @@ public final class DiagnosticCodes {
     public static final String EVT_INVALID_LISTENER = "REALM-EVT-001";
     public static final String EVT_LISTENER_FAILED = "REALM-EVT-002";
 
+    public static final String JOB_INVALID = "REALM-JOB-001";
+    public static final String JOB_FAILED = "REALM-JOB-002";
+
     private DiagnosticCodes() {
     }
 }
