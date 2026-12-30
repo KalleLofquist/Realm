@@ -44,7 +44,13 @@ import java.util.stream.Collectors;
  */
 public final class Container {
 
-    public record Bean(Class<?> type, Object instance, boolean intercepted) {
+    /**
+     * A created singleton bean. {@code instance} is the exposed (possibly proxied) instance used
+     * for injection and HTTP routing. {@code real} is the unproxied instance used by framework
+     * callbacks (event listeners, calendar jobs) that must run on the real object — matching the
+     * convention for lifecycle hooks.
+     */
+    public record Bean(Class<?> type, Object instance, Object real, boolean intercepted) {
     }
 
     /**
@@ -221,7 +227,8 @@ public final class Container {
             Class<?> beanType = definition.type();
             Object instance = instances.get(beanType);
             if (instance != null) {
-                result.add(new Bean(beanType, instance,
+                Object real = realInstances.getOrDefault(beanType, instance);
+                result.add(new Bean(beanType, instance, real,
                         Boolean.TRUE.equals(interceptedFlags.get(beanType))));
             }
         }

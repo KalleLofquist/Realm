@@ -5,6 +5,7 @@ import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.core.diagnostics.Diagnostics;
 import dev.realmframework.core.diagnostics.RealmDiagnostic;
 import dev.realmframework.core.diagnostics.Severity;
+import dev.realmframework.core.RealmDispute;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -45,7 +46,8 @@ public final class TownCrier {
      * Creates a Town Crier with a virtual-thread executor for asynchronous proclamations.
      */
     public TownCrier(Diagnostics diagnostics) {
-        this(diagnostics, Executors.newVirtualThreadPerTaskExecutor());
+        this(diagnostics, Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("realm-crier-", 0).factory()));
     }
 
     /**
@@ -65,7 +67,17 @@ public final class TownCrier {
         Objects.requireNonNull(method, "method");
         Objects.requireNonNull(eventType, "eventType");
         Objects.requireNonNull(beanType, "beanType");
-        method.setAccessible(true);
+        try {
+            method.setAccessible(true);
+        } catch (RuntimeException e) {
+            throw new dev.realmframework.core.RealmDispute(new RealmDiagnostic(
+                    DiagnosticCodes.EVT_INVALID_LISTENER,
+                    Severity.ERROR,
+                    "Cannot make @OnProclamation method " + method.getDeclaringClass().getName()
+                            + "#" + method.getName() + "() accessible: " + e,
+                    "The Town Crier cannot reach the Guild's proclamation rite.",
+                    "Ensure the method is accessible or move it to a public class."));
+        }
         Listener listener = new Listener(beanType.getName(), target, method, eventType,
                 DisplayNames.of(beanType));
         synchronized (listenerLock) {
@@ -115,7 +127,7 @@ public final class TownCrier {
             try {
                 listener.invoke(event);
             } catch (Throwable failure) {
-                throw failureToThrow(listener, event, failure);
+                throwOrWrap(listener, event, failure);
             }
         }
     }
@@ -133,7 +145,12 @@ public final class TownCrier {
         Objects.requireNonNull(event, "event");
         ensureOpen();
         List<Listener> snapshot = listeners;
-        return CompletableFuture.runAsync(() -> deliverAsync(event, snapshot), asyncExecutor);
+        try {
+            return CompletableFuture.runAsync(() -> deliverAsync(event, snapshot), asyncExecutor);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // Executor was shut down in a concurrent close() — translate to documented contract.
+            throw new IllegalStateException("The Town Crier has been closed", e);
+        }
     }
 
     /**
@@ -178,7 +195,7 @@ public final class TownCrier {
             }
         }
         if (firstFailure != null) {
-            throw failureToThrow(failedListener, event, firstFailure);
+            throwOrWrap(failedListener, event, firstFailure);
         }
     }
 
@@ -207,14 +224,14 @@ public final class TownCrier {
         }
     }
 
-    private static RuntimeException failureToThrow(Listener listener, Object event, Throwable failure) {
+    private static void throwOrWrap(Listener listener, Object event, Throwable failure) {
         if (failure instanceof Error error) {
             throw error;
         }
         if (failure instanceof RuntimeException runtime) {
-            return runtime;
+            throw runtime;
         }
-        return new RuntimeException("Proclamation listener " + listener.describe()
+        throw new RuntimeException("Proclamation listener " + listener.describe()
                 + " failed while hearing " + event.getClass().getName() + ": " + failure, failure);
     }
 

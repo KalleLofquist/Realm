@@ -1,5 +1,6 @@
 package dev.realmframework.guilds;
 
+import dev.realmframework.core.RealmDispute;
 import dev.realmframework.core.calamity.DisplayNames;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.core.diagnostics.Diagnostics;
@@ -75,10 +76,24 @@ public final class RoyalCalendar {
         Objects.requireNonNull(beanType, "beanType");
         Objects.requireNonNull(target, "target");
         Objects.requireNonNull(method, "method");
-        method.setAccessible(true);
+        try {
+            method.setAccessible(true);
+        } catch (RuntimeException e) {
+            throw new RealmDispute(new RealmDiagnostic(
+                    DiagnosticCodes.JOB_INVALID,
+                    Severity.ERROR,
+                    "Cannot make @CalendarJob method " + method.getDeclaringClass().getName()
+                            + "#" + method.getName() + "() accessible: " + e,
+                    "The Royal Calendar cannot ring the bell for this Guild's job.",
+                    "Ensure the method is accessible or move it to a public class."));
+        }
         synchronized (lock) {
             if (closed.get()) {
                 throw new IllegalStateException("The Royal Calendar has been closed");
+            }
+            if (started) {
+                throw new IllegalStateException(
+                        "The Royal Calendar has already started; jobs must be registered before start()");
             }
             pending.add(new Job(beanType, target, method, fixedRateMillis, fixedDelayMillis,
                     initialDelayMillis));
@@ -87,17 +102,18 @@ public final class RoyalCalendar {
 
     /**
      * Schedules every pending job exactly once. Idempotent: once started, further calls are
-     * no-ops, and a closed calendar ignores {@code start()}.
+     * no-ops, and a closed calendar ignores {@code start()}. Sets {@code started} only after all
+     * jobs are submitted so a failure leaves the calendar in a consistently un-started state.
      */
     public void start() {
         synchronized (lock) {
             if (started || closed.get()) {
                 return;
             }
-            started = true;
             for (Job job : pending) {
                 schedule(job);
             }
+            started = true;
             pending.clear();
         }
     }

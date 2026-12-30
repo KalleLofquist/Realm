@@ -36,11 +36,10 @@ public final class TownCrierRegistrar {
         rejectPrototypeListeners(container);
         for (Container.Bean bean : container.beans()) {
             Class<?> beanType = bean.type();
-            Object instance = bean.instance();
+            Object target = bean.real();
             for (Method method : GuildMethodScan.annotatedMethods(beanType, OnProclamation.class)) {
                 validate(beanType, method);
-                method.setAccessible(true);
-                townCrier.addListener(instance, method, method.getParameterTypes()[0], beanType);
+                townCrier.addListener(target, method, method.getParameterTypes()[0], beanType);
             }
         }
         townCrier.freeze();

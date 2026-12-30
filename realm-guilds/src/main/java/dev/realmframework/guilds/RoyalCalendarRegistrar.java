@@ -37,12 +37,11 @@ public final class RoyalCalendarRegistrar {
         rejectPrototypeJobs(container);
         for (Container.Bean bean : container.beans()) {
             Class<?> beanType = bean.type();
-            Object instance = bean.instance();
+            Object target = bean.real();
             for (Method method : GuildMethodScan.annotatedMethods(beanType, CalendarJob.class)) {
                 CalendarJob job = method.getAnnotation(CalendarJob.class);
                 validate(beanType, method, job);
-                method.setAccessible(true);
-                calendar.addJob(beanType, instance, method, job.fixedRateMillis(),
+                calendar.addJob(beanType, target, method, job.fixedRateMillis(),
                         job.fixedDelayMillis(), job.initialDelayMillis());
             }
         }
