@@ -14,9 +14,13 @@ import java.util.Objects;
  * The calamity engine: captures the realm's calamity settings and boot instant once at boot,
  * owns the bounded calamity ledger, and builds the per-bean interception chain.
  *
- * <p>In this slice only the dragon attack is active. When {@code realm.calamities.enabled} is
- * {@code false} the engine builds a terminal-only chain: besieged Guilds are still proxied, but
- * no calamity decision is made and no ledger entry is recorded.
+ * <p>The chain is composed in a fixed deterministic order:
+ * Plague &rarr; Dragon Attack &rarr; Peasant Rebellion &rarr; terminal invocation. Each link
+ * checks the resolved {@code @UnderSiege} declaration for the called method, keeps independent
+ * per-calamity call counters and records every covered decision in the ledger. When
+ * {@code realm.calamities.enabled} is {@code false} the engine builds a terminal-only chain:
+ * besieged Guilds are still proxied, but no calamity decision is made and no ledger entry is
+ * recorded.
  */
 public final class CalamityEngine implements InterceptionFactory {
 
@@ -65,20 +69,55 @@ public final class CalamityEngine implements InterceptionFactory {
         if (!settings.enabled()) {
             return TerminalInterception.INSTANCE;
         }
-        double baseProbability = settings.dragonProbability();
-        double severity = settings.severity(Calamity.DRAGON_ATTACK);
-        double effectiveProbability = clampProbability(baseProbability * severity);
-        return new DragonAttackInterceptor(
+        CalamityCallCounters counters = new CalamityCallCounters();
+        Interception chain = TerminalInterception.INSTANCE;
+
+        // Fixed chain order: Plague -> Dragon Attack -> Peasant Rebellion -> Terminal.
+        // Build from the end so each link's `next` is the following link.
+        double peasantBase = settings.peasantRebellionProbability();
+        double peasantSeverity = settings.severity(Calamity.PEASANT_REBELLION);
+        chain = new PeasantRebellionInterceptor(
                 seed,
-                baseProbability,
-                severity,
-                effectiveProbability,
+                peasantBase,
+                peasantSeverity,
+                clampProbability(peasantBase * peasantSeverity),
                 beanClass,
                 guildDisplayName,
-                new CalamityCallCounters(),
-                TerminalInterception.INSTANCE,
+                counters,
+                chain,
                 ledger,
                 clock);
+
+        double dragonBase = settings.dragonProbability();
+        double dragonSeverity = settings.severity(Calamity.DRAGON_ATTACK);
+        chain = new DragonAttackInterceptor(
+                seed,
+                dragonBase,
+                dragonSeverity,
+                clampProbability(dragonBase * dragonSeverity),
+                beanClass,
+                guildDisplayName,
+                counters,
+                chain,
+                ledger,
+                clock);
+
+        double plagueBase = settings.plagueProbability();
+        double plagueSeverity = settings.severity(Calamity.PLAGUE);
+        chain = new PlagueInterceptor(
+                seed,
+                plagueBase,
+                plagueSeverity,
+                clampProbability(plagueBase * plagueSeverity),
+                settings.plagueDelayMillis(),
+                settings.maxDelayMillis(),
+                beanClass,
+                guildDisplayName,
+                counters,
+                chain,
+                ledger,
+                clock);
+        return chain;
     }
 
     private static double clampProbability(double probability) {

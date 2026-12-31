@@ -72,9 +72,9 @@ class CalamityForcingTest {
     }
 
     @Test
-    void calamitiesOtherThanDragonAreInert() {
+    void dragonDoesNotFireWhenOnlyPlagueIsDeclared() {
         // SpyGuild declares only PLAGUE. It is proxied, but DRAGON_ATTACK is not declared, so even
-        // probability 1.0 must leave it untouched.
+        // probability 1.0 must leave it untouched (the plague may merely delay it).
         System.setProperty(DragonAttack.PROBABILITY_PROPERTY, "1.0");
         try (RealmHandle handle = boot(ProxyFixtureKingdom.class)) {
             SpyGuild guild = handle.bean(SpyGuild.class);

@@ -30,7 +30,7 @@ public final class UnderSiegeInspector {
         return false;
     }
 
-    /** True when {@code @UnderSiege} names a calamity active in M0 (only DRAGON_ATTACK). */
+    /** True when {@code @UnderSiege} names DRAGON_ATTACK (used for banner dragon targets). */
     public static boolean hasActiveCalamity(Class<?> beanClass) {
         UnderSiege onClass = beanClass.getAnnotation(UnderSiege.class);
         if (onClass != null && contains(onClass, Calamity.DRAGON_ATTACK)) {

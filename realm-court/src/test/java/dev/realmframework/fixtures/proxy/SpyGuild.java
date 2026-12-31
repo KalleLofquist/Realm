@@ -5,7 +5,7 @@ import dev.realmframework.core.Guild;
 import dev.realmframework.core.UnderSiege;
 
 /**
- * Concrete Guild with no interface. PLAGUE is inert in M0, so the bean is proxied but the dragon
+ * Concrete Guild with no interface. Declares only PLAGUE, so the bean is proxied but the dragon
  * never rolls on it.
  */
 @Guild

@@ -24,25 +24,39 @@ public final class CalamitySettings {
     public static final String ENABLED_PROPERTY = "realm.calamities.enabled";
     public static final String MAX_DELAY_MILLIS_PROPERTY = "realm.calamities.max-delay-millis";
     public static final String LEDGER_CAPACITY_PROPERTY = "realm.calamities.ledger.capacity";
+    public static final String PLAGUE_PROBABILITY_PROPERTY = Plague.PROBABILITY_PROPERTY;
+    public static final String PLAGUE_DELAY_MILLIS_PROPERTY = Plague.DELAY_MILLIS_PROPERTY;
+    public static final String PEASANT_REBELLION_PROBABILITY_PROPERTY = PeasantRebellion.PROBABILITY_PROPERTY;
     public static final String SEVERITY_SUFFIX = ".severity";
 
     public static final boolean DEFAULT_ENABLED = true;
     public static final long DEFAULT_MAX_DELAY_MILLIS = 5_000L;
     public static final int DEFAULT_LEDGER_CAPACITY = BoundedCalamityLedger.DEFAULT_CAPACITY;
     public static final double DEFAULT_SEVERITY = 1.0;
+    public static final double DEFAULT_PLAGUE_PROBABILITY = Plague.DEFAULT_PROBABILITY;
+    public static final long DEFAULT_PLAGUE_DELAY_MILLIS = Plague.DEFAULT_DELAY_MILLIS;
+    public static final double DEFAULT_PEASANT_REBELLION_PROBABILITY = PeasantRebellion.DEFAULT_PROBABILITY;
 
     private final boolean enabled;
     private final long maxDelayMillis;
     private final int ledgerCapacity;
     private final double dragonProbability;
+    private final double plagueProbability;
+    private final long plagueDelayMillis;
+    private final double peasantRebellionProbability;
     private final Map<Calamity, Double> severities;
 
     private CalamitySettings(boolean enabled, long maxDelayMillis, int ledgerCapacity,
-                             double dragonProbability, Map<Calamity, Double> severities) {
+                             double dragonProbability, double plagueProbability,
+                             long plagueDelayMillis, double peasantRebellionProbability,
+                             Map<Calamity, Double> severities) {
         this.enabled = enabled;
         this.maxDelayMillis = maxDelayMillis;
         this.ledgerCapacity = ledgerCapacity;
         this.dragonProbability = dragonProbability;
+        this.plagueProbability = plagueProbability;
+        this.plagueDelayMillis = plagueDelayMillis;
+        this.peasantRebellionProbability = peasantRebellionProbability;
         this.severities = Collections.unmodifiableMap(severities);
     }
 
@@ -55,12 +69,18 @@ public final class CalamitySettings {
         int ledgerCapacity = resolveInt(LEDGER_CAPACITY_PROPERTY, edicts,
                 DEFAULT_LEDGER_CAPACITY, 1);
         double dragonProbability = resolveDragonProbability(edicts);
+        double plagueProbability = resolveProbability(PLAGUE_PROBABILITY_PROPERTY, edicts,
+                DEFAULT_PLAGUE_PROBABILITY);
+        long plagueDelayMillis = resolveLong(PLAGUE_DELAY_MILLIS_PROPERTY, edicts,
+                DEFAULT_PLAGUE_DELAY_MILLIS, 0L);
+        double peasantRebellionProbability = resolveProbability(PEASANT_REBELLION_PROBABILITY_PROPERTY,
+                edicts, DEFAULT_PEASANT_REBELLION_PROBABILITY);
         Map<Calamity, Double> resolvedSeverities = new EnumMap<>(Calamity.class);
         for (Calamity calamity : Calamity.values()) {
             resolvedSeverities.put(calamity, resolveSeverity(severityProperty(calamity), edicts));
         }
-        return new CalamitySettings(enabled, maxDelayMillis, ledgerCapacity,
-                dragonProbability, resolvedSeverities);
+        return new CalamitySettings(enabled, maxDelayMillis, ledgerCapacity, dragonProbability,
+                plagueProbability, plagueDelayMillis, peasantRebellionProbability, resolvedSeverities);
     }
 
     /** The property/edict key for a calamity's severity, for example {@code realm.calamities.plague.severity}. */
@@ -84,6 +104,21 @@ public final class CalamitySettings {
 
     public double dragonProbability() {
         return dragonProbability;
+    }
+
+    /** Per-call plague probability before severity scaling, in {@code [0.0, 1.0]}. */
+    public double plagueProbability() {
+        return plagueProbability;
+    }
+
+    /** Base plague delay in milliseconds before severity scaling and the maximum-delay cap. */
+    public long plagueDelayMillis() {
+        return plagueDelayMillis;
+    }
+
+    /** Per-call peasant-rebellion probability before severity scaling, in {@code [0.0, 1.0]}. */
+    public double peasantRebellionProbability() {
+        return peasantRebellionProbability;
     }
 
     /** The severity configured for the given calamity, in {@code [0.0, 1.0]}. */
@@ -170,6 +205,18 @@ public final class CalamitySettings {
         } catch (NumberFormatException e) {
             throw invalidSetting(value, "an integer >= " + minimum, e);
         }
+    }
+
+    private static double resolveProbability(String key, Edicts edicts, double fallback) {
+        RawValue value = rawValue(key, edicts);
+        if (value == null) {
+            return fallback;
+        }
+        double parsed = parseProbabilityLike(value, "a number between 0.0 and 1.0");
+        if (parsed < 0.0 || parsed > 1.0) {
+            throw invalidSetting(value, "a number between 0.0 and 1.0");
+        }
+        return parsed;
     }
 
     private static double resolveSeverity(String key, Edicts edicts) {

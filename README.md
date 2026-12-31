@@ -11,13 +11,16 @@ constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JD
 `HttpServer` on virtual threads, Jackson and SnakeYAML.
 
 **Status:** M0 "The Proclamation", M1 "The Founding", M2 "The Royal Court" and **M3 "The
-Guilds" are complete**. The framework now ships as three modules — `realm-core` (DI,
-config, scan, diagnostics, calamities), `realm-court` (HTTP transport, routing, codec,
-error mapping) and `realm-guilds` (Royal Archives, Town Crier, Royal Calendar). M3 added
+Guilds" are complete**. M4 "The Calamities" is under way: `realm-calamities` ships the
+calamity engine, severity settings, bounded ledger and the Dragon Attack, Plague and
+Peasant Rebellion calamities (Famine, Bandit Raid, Winter Is Coming and the King's Madness
+arrive in later slices). The framework ships as `realm-core` (DI, config, scan,
+diagnostics, calamity contracts), `realm-calamities` (engine, ledger, calamity behaviours),
+`realm-court` (HTTP transport, routing, codec, error mapping), `realm-guilds` (Royal
+Archives, Town Crier, Royal Calendar) and `realm-test` (JUnit 5 harness). M3 added
 `InMemoryArchive` for repository abstractions, `TownCrier` for sync/async events, and
 `RoyalCalendar` for scheduled jobs. M2 added `@QueryParam` and `HttpRoyalDispute`. The
-full container, YAML configuration, testable clock and JUnit 5 harness (`realm-test`) all
-remain from M1.
+full container, YAML configuration, testable clock and JUnit 5 harness all remain from M1.
 See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
@@ -109,6 +112,42 @@ Force a dragon (or banish it) with the probability property:
 $env:JAVA_TOOL_OPTIONS = "-Drealm.calamities.dragon-attack.probability=1.0"  # always strikes
 ```
 
+### The plague and the peasant rebellion
+
+Each calamity runs as its own link in the fixed interception chain
+**Plague → Dragon Attack → Peasant Rebellion → the real Guild method**. A link only makes a
+decision when its calamity is declared by the resolved `@UnderSiege` annotation (a method-level
+`@UnderSiege` replaces the class-level one for that method); otherwise it passes straight
+through without touching counters or the ledger. Every covered decision — hit or miss —
+appends a ledger entry, and each calamity keeps independent call counters keyed by
+`(calamity, method signature)` so the dragon's call indices are unchanged even when other
+calamities are also declared. Non-dragon calamities mix the calamity name into the seeded
+FNV-1a + SplitMix64 roll, giving each calamity an independent deterministic sequence.
+
+**Plague** (`Calamity.PLAGUE`) rolls against its effective probability
+(`probability × severity`, clamped to `[0.0, 1.0]`). On a hit the call sleeps for the effective
+delay `min(max-delay-millis, round(delay-millis × severity))` before continuing; an effective
+delay of `0` never sleeps. The ledger records `DELAYED` on a hit (detail includes the delay)
+and `NOT_TRIGGERED` on a miss. If the sleep is interrupted the interrupt flag is restored and
+the call continues — the plague never wedges a thread.
+
+**Peasant Rebellion** (`Calamity.PEASANT_REBELLION`) rolls against its effective probability.
+On a hit the ledger records `TRIGGERED` and the call throws `PeasantRebellionException`
+(diagnostic `REALM-CAL-004`); over HTTP the Royal Court answers `503` with
+`X-Realm-Calamity: PEASANT_REBELLION`:
+
+```
+HTTP/1.1 503 Service Unavailable
+X-Realm-Seed: 42
+X-Realm-Calamity: PEASANT_REBELLION
+
+{"code":"REALM-CAL-004","message":"The peasants have risen against Peasant Decree Guild and cast the request into the mud."}
+```
+
+Because the dragon sits before the peasant rebellion in the chain, a dragon strike always wins
+if both calamities trigger on the same call. `realm.calamities.enabled=false` suppresses every
+calamity, including Plague and Peasant Rebellion.
+
 ## Configuration
 
 | Property / builder | Default | Meaning |
@@ -119,10 +158,13 @@ $env:JAVA_TOOL_OPTIONS = "-Drealm.calamities.dragon-attack.probability=1.0"  # a
 | `Realm.builder().clock(Clock)` | `Clock.systemUTC()` | Clock injected into Guilds as a framework bean; use `Clock.fixed(...)` for deterministic time. |
 | `-Drealm.banner=VERBOSE\|QUIET\|OFF` | `VERBOSE` with a console, `QUIET` without; invalid values fall back to `VERBOSE` | Banner mode when the builder does not set one. |
 | `-Drealm.calamities.dragon-attack.probability=0.05` | `0.05` | Per-call dragon probability, `0.0`–`1.0` (may also be set as the matching Edict key when the system property is absent). |
+| `realm.calamities.plague.probability` | `0.05` | Per-call plague probability, `0.0`–`1.0`. |
+| `realm.calamities.plague.delay-millis` | `250` | Base plague delay in milliseconds, `>= 0`; scaled by plague severity and capped by `realm.calamities.max-delay-millis`. |
+| `realm.calamities.peasant-rebellion.probability` | `0.05` | Per-call peasant-rebellion probability, `0.0`–`1.0`. |
 | `realm.calamities.enabled` | `true` | Global calamity kill switch; `false` leaves besieged Guilds proxied but makes no calamity decisions. |
 | `realm.calamities.max-delay-millis` | `5000` | Upper bound for calamity delays, `>= 0`. |
 | `realm.calamities.ledger.capacity` | `10000` | Maximum calamity ledger entries retained before the oldest are dropped, `>= 1`. |
-| `realm.calamities.<calamity-kebab>.severity` | `1.0` | Per-calamity severity in `[0.0, 1.0]` (for example `realm.calamities.dragon-attack.severity`); scales the effective probability. |
+| `realm.calamities.<calamity-kebab>.severity` | `1.0` | Per-calamity severity in `[0.0, 1.0]` (for example `realm.calamities.dragon-attack.severity`); scales the effective probability, and for Plague also the delay. |
 | `Realm.builder().profiles(String...)` | `realm.profiles.active` property, else `REALM_PROFILES_ACTIVE` env, else none | Active profiles (comma-separated in property/env). Calling with no arguments selects no profiles and overrides the property/env. |
 | `-Drealm.profiles.active=dev,prod` | none | Comma-separated active profiles when the builder does not set any. |
 | `REALM_<UPPER_SNAKE>` env | none | Edict overrides at the highest precedence: strip `REALM_`, lowercase, replace `_` with `.` (`REALM_TREASURY_TAX_RATE` → `treasury.tax.rate`). `REALM_PROFILES_ACTIVE` is reserved. |
@@ -433,12 +475,14 @@ Rules of the road:
   serialized to JSON; `void` returns `204`.
 - **Status codes:** `200`/`204` success, `400` malformed JSON or bad path/query parameter,
   `404` unknown path, `405` wrong method (with `Allow`), `413` request body over 1 MiB
-  (`REALM-HTTP-007`), `500` unhandled exception, `503` + `X-Realm-Calamity` when a dragon strikes.
+  (`REALM-HTTP-007`), `500` unhandled exception, `503` + `X-Realm-Calamity` when a dragon
+  strikes (`DRAGON_ATTACK`) or the peasants rebel (`PEASANT_REBELLION`, `REALM-CAL-004`).
 - **Custom HTTP errors:** throw `HttpRoyalDispute(statusCode, code, message)` from a Guild
   method to signal a specific 4xx–5xx HTTP status. The body will be
-  `{"code":"...","message":"..."}` with the given code and message. Dragon attack always
-  takes precedence: if a dragon strikes on the same call the response is `503` +
-  `X-Realm-Calamity: DRAGON_ATTACK` regardless of any `HttpRoyalDispute`.
+  `{"code":"...","message":"..."}` with the given code and message. Calamities take
+  precedence: if a dragon strikes on the same call the response is `503` +
+  `X-Realm-Calamity: DRAGON_ATTACK` regardless of any `HttpRoyalDispute`, and a peasant
+  rebellion maps to `503` + `X-Realm-Calamity: PEASANT_REBELLION` with `REALM-CAL-004`.
 - **Besieged Guilds:** an unannotated `private` helper method on a besieged Guild is allowed
   (it runs on the real target through the intercepted public entry point). `private @UnderSiege`,
   package-private/protected, and `public final` methods cannot be intercepted and yield `REALM-CAL-001`.
@@ -499,13 +543,14 @@ delivered by the Royal Advisor. Examples:
 | `REALM-DI-008` | `@OnCoronation` hook threw during boot (already-created singletons are abdicated) |
 | `REALM-DI-009` | `@OnAbdication` hook threw during close (WARN; remaining hooks still run) |
 | `REALM-CAL-001` | Unproxyable Guild (final/non-public class, no public constructor, or a non-overridable method) — emitted as a warning once per bean type, startup continues unwrapped |
-| `REALM-CAL-002` | Dragon attack (HTTP 503) |
+| `REALM-CAL-002` | Dragon attack (HTTP 503 + `X-Realm-Calamity: DRAGON_ATTACK`) |
 | `REALM-CAL-003` | Unexpected proxy-generation failure — emitted as a warning, startup continues unwrapped |
+| `REALM-CAL-004` | Peasant rebellion (HTTP 503 + `X-Realm-Calamity: PEASANT_REBELLION`) |
 | `REALM-CFG-001` / `002` | Invalid `@Kingdom` setup / invalid dragon probability property |
 | `REALM-CFG-003` | Invalid configuration source, profile or YAML (`realm.yml` / `realm-{profile}.yml`) |
 | `REALM-CFG-004` | Required edict key missing or blank |
 | `REALM-CFG-005` | Edict value has the wrong shape or cannot be converted to the requested type |
-| `REALM-CFG-006` | Invalid calamity setting (severity, ledger capacity, max delay or enabled flag) |
+| `REALM-CFG-006` | Invalid calamity setting (severity, plague/peasant probabilities, plague delay, ledger capacity, max delay or enabled flag) |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config (including a public `@RoyalDecree` on a prototype Guild), bind failure |
 | `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
 | `REALM-EVT-001` | Invalid `@OnProclamation` declaration or prototype listener |
@@ -525,8 +570,9 @@ Example (`REALM-CAL-001`):
 
 ```powershell
 .\gradlew.bat build            # compile + all tests
-.\gradlew.bat :realm-core:test # framework tests only
-.\gradlew.bat :realm-court:test # HTTP/routing tests
+.\gradlew.bat :realm-core:test # framework contracts and invariants
+.\gradlew.bat :realm-calamities:test # calamity engine, settings, ledger and behaviour tests
+.\gradlew.bat :realm-court:test # HTTP/routing and realm integration tests
 .\gradlew.bat :realm-guilds:test # archives, events, calendar tests
 ```
 
@@ -567,7 +613,8 @@ The tests cover:
   and post-close lookups throwing `IllegalStateException` while diagnostics stay readable,
 - `final` Guild / `public final`, package-private, protected or `private @UnderSiege` method → `REALM-CAL-001` with startup still succeeding,
 - HTTP integration on port 0 (`java.net.http.HttpClient`): 200 JSON + `X-Realm-Seed`,
-  400/404/405, dragon 503 + `X-Realm-Calamity: DRAGON_ATTACK`,
+  400/404/405, dragon 503 + `X-Realm-Calamity: DRAGON_ATTACK`, peasant rebellion 503 +
+  `X-Realm-Calamity: PEASANT_REBELLION` (`REALM-CAL-004`),
 - `close()` releasing the port and leaving no non-daemon threads,
 - banner shape and `realm.banner` modes,
 - unannotated private helpers on besieged Guilds are allowed; `private @UnderSiege` → `REALM-CAL-001`,
@@ -575,6 +622,18 @@ The tests cover:
 - bounded calamity ledger (FIFO drop, overflow count, immutable snapshots, clear, thread safety)
   and calamity settings resolution (defaults, system-property-over-Edicts precedence,
   `REALM-CFG-002`/`REALM-CFG-006` validation, read once at boot, kill switch and severity scaling),
+- Plague and Peasant Rebellion pure decisions (deterministic per seed/calamity/signature/index,
+  independent calamity sequences, dragon roll math unchanged, delay severity scaling and cap),
+  plague/peasant settings validation (`REALM-CFG-006`, dragon property keeps `REALM-CFG-002`),
+- Plague realm integration: delays on hit, ledger `DELAYED`/`NOT_TRIGGERED`, severity 0 disables,
+  severity 0.5 scales probability and delay, `max-delay-millis` cap, interrupted sleep restores
+  the interrupt flag and continues,
+- Peasant Rebellion realm integration: `PeasantRebellionException` with `REALM-CAL-004`, HTTP 503
+  with `X-Realm-Calamity: PEASANT_REBELLION`, dragon precedence when both trigger, kill switch
+  suppresses both calamities,
+- multi-calamity chain composition (Plague → Dragon Attack → Peasant Rebellion), method-level
+  `@UnderSiege` overriding class-level, and independent per-calamity call counters leaving dragon
+  hit indices unchanged,
 - percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
 - Royal Archives: `InMemoryArchive` thread-safety, insertion order, `save`/`findById`/
   `findAll`/`deleteById`/`existsById`/`count`/`clear`, null-id rejection.
@@ -603,7 +662,8 @@ gradle/libs.versions.toml
 AGENTS.md                      guide for agents working in this repo
 LICENSE                        Apache License 2.0
 CONTRIBUTING.md                how to build, test and contribute
-realm-core/                    DI · config · scan · diagnostics · calamities
+realm-core/                    DI · config · scan · diagnostics · calamity contracts
+realm-calamities/              calamity engine · ledger · dragon, plague, peasant rebellion
 realm-guilds/                  Royal Archives · Town Crier · Royal Calendar
 realm-court/                   HTTP transport · routing · codec · error mapping
 realm-test/                    JUnit 5 harness (@RealmTest, MutableClock)
@@ -644,6 +704,13 @@ Key packages in `realm-guilds`:
 ```
 dev.realmframework.guilds          RoyalArchive, InMemoryArchive, TownCrier, @OnProclamation,
                                    RoyalCalendar, @CalendarJob, registrars
+```
+
+Key package in `realm-calamities`:
+
+```
+dev.realmframework.calamities      CalamityEngine, CalamitySettings, BoundedCalamityLedger,
+                                  DragonAttack, Plague, PeasantRebellion, interceptors
 ```
 
 Key package in `realm-test`:

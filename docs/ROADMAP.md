@@ -55,7 +55,7 @@ something you design with rather than fear.
 
 ## The road
 
-Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete. M3 — The Guilds is complete.**
+Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete. M3 — The Guilds is complete. M4 — The Calamities is in progress.**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -167,6 +167,21 @@ Shipped:
 The chaos engine: all seven calamities, per-guild and per-method targeting via
 `@UnderSiege`, severity scaling, seeded reproducibility, safety rails, and the calamity
 ledger.
+
+In progress:
+- `realm-calamities` module with the calamity engine, boot-time settings resolution
+  (`REALM-CFG-006`, dragon probability property keeps `REALM-CFG-002`), global kill switch,
+  severity scaling and the bounded thread-safe ledger (`RealmHandle.ledger()`).
+- Fixed interception chain (Plague → Dragon Attack → Peasant Rebellion → terminal), per-calamity
+  independent call counters keyed by `(calamity, method signature)`, and method-level
+  `@UnderSiege` overriding class-level.
+- Dragon Attack (deterministic rolls, HTTP 503 + `X-Realm-Calamity: DRAGON_ATTACK`, `REALM-CAL-002`,
+  precedence over `HttpRoyalDispute`).
+- Plague (seeded probability roll, severity-scaled and capped delay, interrupt-safe sleep,
+  ledger `DELAYED`/`NOT_TRIGGERED`).
+- Peasant Rebellion (seeded probability roll, `PeasantRebellionException` with `REALM-CAL-004`,
+  HTTP 503 + `X-Realm-Calamity: PEASANT_REBELLION`, dragon precedence preserved).
+- Remaining: Famine, Bandit Raid, Winter Is Coming and the King's Madness.
 
 ### M5 — The Royal Guard
 Request validation, health, metrics, filters — and, after 0.1.0, authentication and
