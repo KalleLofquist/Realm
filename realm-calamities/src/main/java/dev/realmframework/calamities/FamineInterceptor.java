@@ -26,6 +26,7 @@ import java.util.Objects;
 final class FamineInterceptor implements Interception {
 
     private final long seed;
+    private final int baseCapacity;
     private final double severity;
     private final long waitMillis;
     private final Class<?> beanClass;
@@ -40,6 +41,7 @@ final class FamineInterceptor implements Interception {
                       Class<?> beanClass, String guildDisplayName, CalamityCallCounters counters,
                       Interception next, BoundedCalamityLedger ledger, Clock clock) {
         this.seed = seed;
+        this.baseCapacity = baseCapacity;
         this.severity = severity;
         this.waitMillis = waitMillis;
         this.beanClass = Objects.requireNonNull(beanClass, "beanClass");
@@ -55,13 +57,25 @@ final class FamineInterceptor implements Interception {
     @Override
     public Object invoke(Invocation invocation) throws Throwable {
         Method method = invocation.method();
-        if (gate == null || !UnderSiegeInspector.covers(beanClass, method, Calamity.FAMINE)) {
+        if (!UnderSiegeInspector.covers(beanClass, method, Calamity.FAMINE)) {
+            return next.invoke(invocation);
+        }
+        // Scale famine severity by winter effect factor if winter is active for this bean.
+        double winterFactor = WinterContext.findFor(beanClass);
+        double activeSeverity = (winterFactor >= 0.0)
+                ? Math.min(1.0, Math.max(0.0, severity * winterFactor))
+                : severity;
+        // If winter scaling reduced effective capacity to 0, bypass admission control.
+        int effectiveCapacity = Famine.effectiveCapacity(baseCapacity, activeSeverity);
+        if (gate == null || effectiveCapacity == 0) {
             return next.invoke(invocation);
         }
         String signature = DragonAttack.signatureOf(method);
         long callIndex = counters.next(Calamity.FAMINE, signature);
         FamineGate.Admission admission = gate.acquire(waitMillis);
-        String detail = detail(signature, callIndex, admission);
+        String winterNote = winterFactor >= 0.0
+                ? ", winterRamp=" + String.format("%.2f", winterFactor) : "";
+        String detail = detail(signature, callIndex, admission, winterNote);
         ledger.record(new CalamityLedger.Entry(
                 clock.instant(),
                 seed,
@@ -84,11 +98,13 @@ final class FamineInterceptor implements Interception {
         }
     }
 
-    private String detail(String signature, long callIndex, FamineGate.Admission admission) {
+    private String detail(String signature, long callIndex, FamineGate.Admission admission,
+                          String winterNote) {
         String counts = "capacity " + admission.capacity()
                 + ", active " + admission.active()
                 + ", queued " + admission.queued()
-                + ", wait " + admission.waitedMillis() + " ms of " + admission.waitMillis() + " ms";
+                + ", wait " + admission.waitedMillis() + " ms of " + admission.waitMillis() + " ms"
+                + winterNote;
         return switch (admission.outcome()) {
             case ADMITTED -> "Famine admitted " + signature + " at call #" + callIndex
                     + " immediately (" + counts + ").";

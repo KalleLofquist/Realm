@@ -22,9 +22,9 @@ import java.util.TreeSet;
  * owns the bounded calamity ledger, and builds the per-bean interception chain.
  *
  * <p>The chain is composed in a fixed deterministic order: Bandit incoming edge guard (only for
- * dependency Guilds targeted by a bandit edge) &rarr; Famine &rarr; Plague &rarr; Dragon Attack
- * &rarr; Peasant Rebellion &rarr; Bandit outgoing (only for Guilds declaring
- * {@code BANDIT_RAID}) &rarr; terminal invocation.
+ * dependency Guilds targeted by a bandit edge) &rarr; Winter Is Coming &rarr; Famine &rarr;
+ * Plague &rarr; Dragon Attack &rarr; Peasant Rebellion &rarr; Bandit outgoing (only for Guilds
+ * declaring {@code BANDIT_RAID}) &rarr; terminal invocation.
  * Each rolling link checks the resolved {@code @UnderSiege} declaration for the called method,
  * keeps independent per-calamity call counters and records every covered decision in the ledger.
  * When {@code realm.calamities.enabled} is {@code false} the engine builds a terminal-only chain:
@@ -120,7 +120,7 @@ public final class CalamityEngine implements InterceptionFactory {
         CalamityCallCounters counters = new CalamityCallCounters();
         Interception chain = TerminalInterception.INSTANCE;
 
-        // Fixed chain order: [Bandit incoming guard] -> Famine -> Plague -> Dragon Attack ->
+        // Fixed chain order: [Bandit incoming guard] -> Winter -> Famine -> Plague -> Dragon Attack ->
         // Peasant Rebellion -> [Bandit outgoing] -> Terminal.
         // Build from the end so each link's `next` is the following link, and per-instance state
         // (the Famine gate and shared call counters) belongs to this chain.
@@ -193,6 +193,21 @@ public final class CalamityEngine implements InterceptionFactory {
                 settings.severity(Calamity.FAMINE),
                 settings.famineQueue(),
                 settings.famineWaitMillis(),
+                beanClass,
+                guildDisplayName,
+                counters,
+                chain,
+                ledger,
+                clock);
+
+        double winterSeverity = settings.severity(Calamity.WINTER_IS_COMING);
+        chain = new WinterInterceptor(
+                seed,
+                winterSeverity,
+                settings.winterRampMillis(),
+                settings.winterDelayMillis(),
+                settings.maxDelayMillis(),
+                bootInstant,
                 beanClass,
                 guildDisplayName,
                 counters,

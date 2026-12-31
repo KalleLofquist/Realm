@@ -189,7 +189,12 @@ In progress:
   edge selection, severity-scaled probability, thread-local edge-cut context cleared in `finally`,
   incoming guard on dependency targets and outgoing link on consumers, `BanditRaidException` with
   `REALM-CAL-006`, HTTP 503 + `X-Realm-Calamity: BANDIT_RAID`).
-- Remaining: Winter Is Coming and the King's Madness.
+- Winter Is Coming (gradual ramp-based degradation: ramp factor `clamp(elapsed/rampMillis, 0, 1)`,
+  winter effect factor `severity × rampFactor`, effective delay `min(maxDelay, round(delayMillis × effectFactor))`,
+  thread-local WinterContext scales downstream Dragon/Plague/Peasant/Bandit probabilities/delays,
+  `RAMPED` ledger entry every covered call, cross-guild context isolation, `ramp-millis`/`delay-millis`
+  settings with `REALM-CFG-006` validation, no exception/HTTP mapping).
+- Remaining: King's Madness.
 
 ### M5 — The Royal Guard
 Request validation, health, metrics, filters — and, after 0.1.0, authentication and

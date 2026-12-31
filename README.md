@@ -176,10 +176,45 @@ X-Realm-Calamity: FAMINE
 ```
 
 Because the dragon sits before the peasant rebellion in the chain, a dragon strike always wins
-if both calamities trigger on the same call. Famine is outermost, so a refused call never reaches
-the inner links (no plague delay, dragon roll or peasant roll), and a slot is released even if an
-inner calamity throws. `realm.calamities.enabled=false` suppresses every calamity, including
-Famine, Plague and Peasant Rebellion.
+if both calamities trigger on the same call. Famine is outermost (after the Winter link), so a
+refused call never reaches the inner links (no plague delay, dragon roll or peasant roll), and a
+slot is released even if an inner calamity throws. `realm.calamities.enabled=false` suppresses
+every calamity, including Famine, Plague, Peasant Rebellion and Winter Is Coming.
+
+**Winter Is Coming** (`Calamity.WINTER_IS_COMING`) is a gradual ramp-based degradation that adds
+latency to covered calls and scales downstream calamity probabilities/delays proportionally to
+how long the realm has been running. It sits immediately after the Bandit incoming edge guard and
+before all other calamity links.
+
+On every covered call, Winter computes a *ramp factor* `clamp(elapsed / rampMillis, 0.0, 1.0)`
+where `elapsed = max(0, clock.millis() - bootInstant)` (clock backwards yields `elapsed = 0`). The
+*winter effect factor* is `clamp(severity × rampFactor, 0.0, 1.0)`. The effective delay is
+`min(max-delay-millis, round(delay-millis × winterEffectFactor))`; if `> 0` the call sleeps
+(interrupt restores the flag and continues). A `RAMPED` ledger entry is always recorded, including
+the ramp factor and effective delay; even when the effect factor is `0` the entry is still written.
+
+Downstream calamities (Dragon, Plague, Peasant Rebellion, Bandit outgoing) on the **same bean**
+check whether a Winter context is active on the calling thread and, if so, scale their effective
+probability/delay by `winterEffectFactor`:
+- **Dragon / Peasant Rebellion / Bandit outgoing:** `effectiveProbability = baseProbability × calamitySeverity × winterEffectFactor` (clamped).
+- **Plague:** probability scaled as above; effective delay also scaled by `winterEffectFactor` (before severity and max-delay cap).
+- **Famine:** `effectiveSeverity = famineSeverity × winterEffectFactor`; `0` disables admission control for that call.
+
+The Winter context is thread-local and bean-scoped: it applies only within the same bean's
+chain, and cross-bean calls (a Guild invoking a dependency) each have their own independent chain.
+Self-invocation bypasses interception as always. Downstream ledger entries include
+`winterRamp=<factor>` in their detail for auditability.
+
+Winter never throws an exception and has no HTTP status mapping.
+
+```java
+// Winter Is Coming declared alongside Dragon Attack:
+@Guild
+@UnderSiege(calamities = {Calamity.WINTER_IS_COMING, Calamity.DRAGON_ATTACK})
+public class WinterGuild {
+    public String work(String value) { return "work:" + value; }
+}
+```
 
 **Bandit Raid** (`Calamity.BANDIT_RAID`) fails a dependency edge between two Guilds. The
 container computes its direct constructor-injection dependency graph at boot
@@ -195,7 +230,7 @@ always cleared in a `finally` block, so direct calls to the dependency succeed a
 call never leaks to later calls. A dependency Guild targeted by a bandit edge is proxied even
 when it has no `@UnderSiege`; an unproxyable dependency emits `REALM-CAL-001` and the edge cut
 is still recorded but cannot fail the call. The fixed chain is **Bandit incoming guard (edge
-targets only) → Famine → Plague → Dragon Attack → Peasant Rebellion → Bandit outgoing
+targets only) → Winter Is Coming → Famine → Plague → Dragon Attack → Peasant Rebellion → Bandit outgoing
 (consumers only) → the real Guild method**. Over HTTP a cut edge answers `503` with
 `X-Realm-Calamity: BANDIT_RAID`:
 
@@ -224,6 +259,8 @@ X-Realm-Calamity: BANDIT_RAID
 | `realm.calamities.famine.queue` | `8` | Maximum number of callers waiting for a Famine slot, `>= 0` (`0` refuses immediately when all slots are busy). |
 | `realm.calamities.famine.wait-millis` | `1000` | Maximum real wait for a Famine slot in milliseconds, `>= 0` (`0` disables waiting). |
 | `realm.calamities.bandit-raid.probability` | `0.05` | Per-call bandit-raid probability, `0.0`–`1.0`; scaled by `realm.calamities.bandit-raid.severity`. |
+| `realm.calamities.winter-is-coming.ramp-millis` | `60000` | Ramp duration in milliseconds; the winter effect reaches full severity at this age of the realm. Must be `> 0`. |
+| `realm.calamities.winter-is-coming.delay-millis` | `250` | Base delay per covered call at full winter severity (before ramp and max-delay-millis cap), `>= 0`. |
 | `realm.calamities.enabled` | `true` | Global calamity kill switch; `false` leaves besieged Guilds proxied but makes no calamity decisions. |
 | `realm.calamities.max-delay-millis` | `5000` | Upper bound for calamity delays, `>= 0`. |
 | `realm.calamities.ledger.capacity` | `10000` | Maximum calamity ledger entries retained before the oldest are dropped, `>= 1`. |
@@ -717,9 +754,14 @@ The tests cover:
   cleanup, direct calls unaffected, unproxyable dependency `REALM-CAL-001`, prototype fresh
   chains, HTTP 503 `BANDIT_RAID` + `REALM-CAL-006`, and container dependency graph resolution
   (provided/ambiguous/qualified/interface edges, immutable sorted sets),
-- multi-calamity chain composition (Bandit incoming/outgoing → Famine → Plague → Dragon Attack →
-  Peasant Rebellion), method-level `@UnderSiege` overriding class-level, and independent
-  per-calamity call counters leaving dragon hit indices unchanged,
+- multi-calamity chain composition (Bandit incoming/outgoing → Winter Is Coming → Famine → Plague →
+  Dragon Attack → Peasant Rebellion), method-level `@UnderSiege` overriding class-level, and
+  independent per-calamity call counters leaving dragon hit indices unchanged,
+- Winter Is Coming: ramp math (`clamp(elapsed/rampMillis, 0, 1)`, clock-backwards → 0, severity
+  scaling), `RAMPED` ledger entry at boot (ramp 0, delay 0), effective delay at half and full ramp,
+  winter scaling of Dragon/Plague/Peasant/Bandit downstream probabilities, `winterRamp` detail in
+  downstream entries, cross-guild context isolation, method-level override excluding Winter, global
+  kill switch, severity 0 and `delay-millis`/`ramp-millis` validation (`REALM-CFG-006`),
 - percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
 - Royal Archives: `InMemoryArchive` thread-safety, insertion order, `save`/`findById`/
   `findAll`/`deleteById`/`existsById`/`count`/`clear`, null-id rejection.

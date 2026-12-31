@@ -55,9 +55,14 @@ abstract class RollingCalamityInterceptor implements Interception {
         if (UnderSiegeInspector.covers(beanClass, method, calamity)) {
             String signature = DragonAttack.signatureOf(method);
             long callIndex = counters.next(calamity, signature);
+            // Scale effective probability by winter effect factor if winter is active for this bean.
+            double winterFactor = WinterContext.findFor(beanClass);
+            double activeProbability = (winterFactor >= 0.0)
+                    ? Math.min(1.0, Math.max(0.0, effectiveProbability * winterFactor))
+                    : effectiveProbability;
             CalamityRoll.Decision decision = CalamityRoll.decide(
-                    seed, calamity, signature, callIndex, effectiveProbability);
-            String detail = detail(decision, signature, callIndex);
+                    seed, calamity, signature, callIndex, activeProbability);
+            String detail = detail(decision, signature, callIndex, activeProbability, winterFactor);
             ledger.record(new CalamityLedger.Entry(
                     clock.instant(),
                     seed,
@@ -71,7 +76,7 @@ abstract class RollingCalamityInterceptor implements Interception {
                     decision.fires() ? hitOutcome() : CalamityLedger.Outcome.NOT_TRIGGERED,
                     detail));
             if (decision.fires()) {
-                onHit(decision, signature, callIndex, detail);
+                onHit(decision, signature, callIndex, detail, winterFactor);
             }
         }
         return next.invoke(invocation);
@@ -80,10 +85,17 @@ abstract class RollingCalamityInterceptor implements Interception {
     /** The ledger outcome recorded when the roll hits. */
     abstract CalamityLedger.Outcome hitOutcome();
 
-    /** Human-readable ledger detail for the decision. */
-    abstract String detail(CalamityRoll.Decision decision, String signature, long callIndex);
+    /**
+     * Human-readable ledger detail for the decision. The winter factor is {@code -1.0} when
+     * no winter context is active.
+     */
+    abstract String detail(CalamityRoll.Decision decision, String signature, long callIndex,
+                           double activeProbability, double winterFactor);
 
-    /** Acts on a hit after the ledger entry has been appended. */
-    abstract void onHit(CalamityRoll.Decision decision, String signature, long callIndex, String detail)
-            throws Throwable;
+    /**
+     * Acts on a hit after the ledger entry has been appended. The winter factor is {@code -1.0}
+     * when no winter context is active.
+     */
+    abstract void onHit(CalamityRoll.Decision decision, String signature, long callIndex,
+                        String detail, double winterFactor) throws Throwable;
 }

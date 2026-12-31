@@ -57,13 +57,17 @@ final class BanditOutgoingInterceptor implements Interception {
         }
         String signature = DragonAttack.signatureOf(method);
         long callIndex = counters.next(Calamity.BANDIT_RAID, signature);
-        CalamityRoll.Decision decision = BanditRaid.decide(seed, signature, callIndex,
-                effectiveProbability);
+        // Scale effective probability by winter effect factor if winter is active for this bean.
+        double winterFactor = WinterContext.findFor(beanClass);
+        double activeProbability = (winterFactor >= 0.0)
+                ? Math.min(1.0, Math.max(0.0, effectiveProbability * winterFactor))
+                : effectiveProbability;
+        CalamityRoll.Decision decision = BanditRaid.decide(seed, signature, callIndex, activeProbability);
         Class<?> selected = null;
         if (decision.fires() && !dependencies.isEmpty()) {
             selected = BanditRaid.selectDependency(seed, signature, callIndex, dependencies);
         }
-        String detail = detail(decision, selected, signature, callIndex);
+        String detail = detail(decision, selected, signature, callIndex, activeProbability, winterFactor);
         ledger.record(new CalamityLedger.Entry(
                 clock.instant(),
                 seed,
@@ -90,18 +94,20 @@ final class BanditOutgoingInterceptor implements Interception {
     }
 
     private String detail(CalamityRoll.Decision decision, Class<?> selected, String signature,
-                          long callIndex) {
+                          long callIndex, double activeProbability, double winterFactor) {
+        String winterNote = winterFactor >= 0.0
+                ? ", winterRamp=" + String.format("%.2f", winterFactor) : "";
         if (selected != null) {
             String edge = guildDisplayName + " -> " + DisplayNames.of(selected);
             return "Bandit raid cut the road " + edge + " for " + signature + " at call #"
-                    + callIndex + " (probability " + effectiveProbability + ").";
+                    + callIndex + " (probability " + activeProbability + winterNote + ").";
         }
         if (decision.fires()) {
             return "Bandit raid for " + signature + " at call #" + callIndex
                     + " had no direct Guild dependency edge to cut (probability "
-                    + effectiveProbability + ").";
+                    + activeProbability + winterNote + ").";
         }
         return "No bandit raid for " + signature + " at call #" + callIndex
-                + " (roll " + decision.roll() + ", probability " + effectiveProbability + ").";
+                + " (roll " + decision.roll() + ", probability " + activeProbability + winterNote + ").";
     }
 }

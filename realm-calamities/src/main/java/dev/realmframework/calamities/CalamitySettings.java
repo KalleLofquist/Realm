@@ -31,6 +31,8 @@ public final class CalamitySettings {
     public static final String FAMINE_QUEUE_PROPERTY = Famine.QUEUE_PROPERTY;
     public static final String FAMINE_WAIT_MILLIS_PROPERTY = Famine.WAIT_MILLIS_PROPERTY;
     public static final String BANDIT_RAID_PROBABILITY_PROPERTY = BanditRaid.PROBABILITY_PROPERTY;
+    public static final String WINTER_RAMP_MILLIS_PROPERTY = "realm.calamities.winter-is-coming.ramp-millis";
+    public static final String WINTER_DELAY_MILLIS_PROPERTY = "realm.calamities.winter-is-coming.delay-millis";
     public static final String SEVERITY_SUFFIX = ".severity";
 
     public static final boolean DEFAULT_ENABLED = true;
@@ -44,6 +46,8 @@ public final class CalamitySettings {
     public static final int DEFAULT_FAMINE_QUEUE = Famine.DEFAULT_QUEUE;
     public static final long DEFAULT_FAMINE_WAIT_MILLIS = Famine.DEFAULT_WAIT_MILLIS;
     public static final double DEFAULT_BANDIT_RAID_PROBABILITY = BanditRaid.DEFAULT_PROBABILITY;
+    public static final long DEFAULT_WINTER_RAMP_MILLIS = 60_000L;
+    public static final long DEFAULT_WINTER_DELAY_MILLIS = 250L;
 
     private final boolean enabled;
     private final long maxDelayMillis;
@@ -56,13 +60,16 @@ public final class CalamitySettings {
     private final int famineQueue;
     private final long famineWaitMillis;
     private final double banditRaidProbability;
+    private final long winterRampMillis;
+    private final long winterDelayMillis;
     private final Map<Calamity, Double> severities;
 
     private CalamitySettings(boolean enabled, long maxDelayMillis, int ledgerCapacity,
                              double dragonProbability, double plagueProbability,
                              long plagueDelayMillis, double peasantRebellionProbability,
                              int famineCapacity, int famineQueue, long famineWaitMillis,
-                             double banditRaidProbability, Map<Calamity, Double> severities) {
+                             double banditRaidProbability, long winterRampMillis, long winterDelayMillis,
+                             Map<Calamity, Double> severities) {
         this.enabled = enabled;
         this.maxDelayMillis = maxDelayMillis;
         this.ledgerCapacity = ledgerCapacity;
@@ -74,6 +81,8 @@ public final class CalamitySettings {
         this.famineQueue = famineQueue;
         this.famineWaitMillis = famineWaitMillis;
         this.banditRaidProbability = banditRaidProbability;
+        this.winterRampMillis = winterRampMillis;
+        this.winterDelayMillis = winterDelayMillis;
         this.severities = Collections.unmodifiableMap(severities);
     }
 
@@ -98,6 +107,10 @@ public final class CalamitySettings {
                 DEFAULT_FAMINE_WAIT_MILLIS, 0L);
         double banditRaidProbability = resolveProbability(BANDIT_RAID_PROBABILITY_PROPERTY, edicts,
                 DEFAULT_BANDIT_RAID_PROBABILITY);
+        long winterRampMillis = resolveLong(WINTER_RAMP_MILLIS_PROPERTY, edicts,
+                DEFAULT_WINTER_RAMP_MILLIS, 1L);
+        long winterDelayMillis = resolveLong(WINTER_DELAY_MILLIS_PROPERTY, edicts,
+                DEFAULT_WINTER_DELAY_MILLIS, 0L);
         Map<Calamity, Double> resolvedSeverities = new EnumMap<>(Calamity.class);
         for (Calamity calamity : Calamity.values()) {
             resolvedSeverities.put(calamity, resolveSeverity(severityProperty(calamity), edicts));
@@ -105,7 +118,7 @@ public final class CalamitySettings {
         return new CalamitySettings(enabled, maxDelayMillis, ledgerCapacity, dragonProbability,
                 plagueProbability, plagueDelayMillis, peasantRebellionProbability,
                 famineCapacity, famineQueue, famineWaitMillis, banditRaidProbability,
-                resolvedSeverities);
+                winterRampMillis, winterDelayMillis, resolvedSeverities);
     }
 
     /** The property/edict key for a calamity's severity, for example {@code realm.calamities.plague.severity}. */
@@ -167,6 +180,16 @@ public final class CalamitySettings {
     /** Per-call bandit-raid probability before severity scaling, in {@code [0.0, 1.0]}. */
     public double banditRaidProbability() {
         return banditRaidProbability;
+    }
+
+    /** Ramp duration in milliseconds; the winter effect reaches full severity at this age. Must be > 0. */
+    public long winterRampMillis() {
+        return winterRampMillis;
+    }
+
+    /** Base delay in milliseconds added per covered call at full winter severity (before ramp scaling). */
+    public long winterDelayMillis() {
+        return winterDelayMillis;
     }
 
     /**

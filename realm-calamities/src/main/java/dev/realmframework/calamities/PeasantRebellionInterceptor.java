@@ -27,17 +27,21 @@ final class PeasantRebellionInterceptor extends RollingCalamityInterceptor {
     }
 
     @Override
-    String detail(CalamityRoll.Decision decision, String signature, long callIndex) {
+    String detail(CalamityRoll.Decision decision, String signature, long callIndex,
+                  double activeProbability, double winterFactor) {
+        String winterNote = winterFactor >= 0.0
+                ? ", winterRamp=" + String.format("%.2f", winterFactor) : "";
         if (decision.fires()) {
             return "Peasant rebellion triggered for " + signature + " at call #" + callIndex
-                    + " (probability " + effectiveProbability + ").";
+                    + " (probability " + activeProbability + winterNote + ").";
         }
         return "No peasant rebellion for " + signature + " at call #" + callIndex
-                + " (roll " + decision.roll() + ", probability " + effectiveProbability + ").";
+                + " (roll " + decision.roll() + ", probability " + activeProbability + winterNote + ").";
     }
 
     @Override
-    void onHit(CalamityRoll.Decision decision, String signature, long callIndex, String detail) {
+    void onHit(CalamityRoll.Decision decision, String signature, long callIndex, String detail,
+               double winterFactor) {
         throw new PeasantRebellionException(guildDisplayName, detail);
     }
 }

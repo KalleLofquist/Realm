@@ -84,9 +84,14 @@ public final class DragonAttackInterceptor implements Interception {
             long callIndex = sharedCounters != null
                     ? sharedCounters.next(Calamity.DRAGON_ATTACK, signature)
                     : callCounters.computeIfAbsent(signature, ignored -> new AtomicLong()).getAndIncrement();
-            DragonAttack.Decision decision = DragonAttack.decide(seed, signature, callIndex, probability);
+            // Scale effective probability by winter effect factor if winter is active for this bean.
+            double winterFactor = WinterContext.findFor(beanClass);
+            double activeProbability = (winterFactor >= 0.0)
+                    ? Math.min(1.0, Math.max(0.0, probability * winterFactor))
+                    : probability;
+            DragonAttack.Decision decision = DragonAttack.decide(seed, signature, callIndex, activeProbability);
             if (ledger != null) {
-                String detail = detail(decision, signature, callIndex);
+                String detail = detail(decision, signature, callIndex, activeProbability, winterFactor);
                 ledger.record(new CalamityLedger.Entry(
                         clock.instant(),
                         seed,
@@ -103,18 +108,22 @@ public final class DragonAttackInterceptor implements Interception {
                         detail));
             }
             if (decision.fires()) {
-                throw new DragonAttackException(guildDisplayName, detail(decision, signature, callIndex));
+                throw new DragonAttackException(guildDisplayName,
+                        detail(decision, signature, callIndex, activeProbability, winterFactor));
             }
         }
         return next.invoke(invocation);
     }
 
-    private String detail(DragonAttack.Decision decision, String signature, long callIndex) {
+    private String detail(DragonAttack.Decision decision, String signature, long callIndex,
+                          double activeProbability, double winterFactor) {
+        String winterNote = winterFactor >= 0.0
+                ? ", winterRamp=" + String.format("%.2f", winterFactor) : "";
         if (decision.fires()) {
             return "Dragon attack triggered for " + signature + " at call #" + callIndex
-                    + " (probability " + probability + ").";
+                    + " (probability " + activeProbability + winterNote + ").";
         }
         return "No dragon attack for " + signature + " at call #" + callIndex
-                + " (roll " + decision.roll() + ", probability " + probability + ").";
+                + " (roll " + decision.roll() + ", probability " + activeProbability + winterNote + ").";
     }
 }

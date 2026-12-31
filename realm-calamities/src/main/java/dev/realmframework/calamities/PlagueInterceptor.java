@@ -33,18 +33,22 @@ final class PlagueInterceptor extends RollingCalamityInterceptor {
     }
 
     @Override
-    String detail(CalamityRoll.Decision decision, String signature, long callIndex) {
+    String detail(CalamityRoll.Decision decision, String signature, long callIndex,
+                  double activeProbability, double winterFactor) {
+        String winterNote = winterFactor >= 0.0
+                ? ", winterRamp=" + String.format("%.2f", winterFactor) : "";
         if (decision.fires()) {
-            return "Plague delayed " + signature + " at call #" + callIndex + " by " + delayMillis()
-                    + " ms (probability " + effectiveProbability + ").";
+            return "Plague delayed " + signature + " at call #" + callIndex + " by " + delayMillis(winterFactor)
+                    + " ms (probability " + activeProbability + winterNote + ").";
         }
         return "No plague for " + signature + " at call #" + callIndex
-                + " (roll " + decision.roll() + ", probability " + effectiveProbability + ").";
+                + " (roll " + decision.roll() + ", probability " + activeProbability + winterNote + ").";
     }
 
     @Override
-    void onHit(CalamityRoll.Decision decision, String signature, long callIndex, String detail) {
-        long delayMillis = delayMillis();
+    void onHit(CalamityRoll.Decision decision, String signature, long callIndex, String detail,
+               double winterFactor) {
+        long delayMillis = delayMillis(winterFactor);
         if (delayMillis <= 0L) {
             return;
         }
@@ -55,7 +59,10 @@ final class PlagueInterceptor extends RollingCalamityInterceptor {
         }
     }
 
-    private long delayMillis() {
-        return Plague.effectiveDelayMillis(baseDelayMillis, severity, maxDelayMillis);
+    private long delayMillis(double winterFactor) {
+        double effectiveSeverity = winterFactor >= 0.0
+                ? Math.min(1.0, Math.max(0.0, severity * winterFactor))
+                : severity;
+        return Plague.effectiveDelayMillis(baseDelayMillis, effectiveSeverity, maxDelayMillis);
     }
 }
