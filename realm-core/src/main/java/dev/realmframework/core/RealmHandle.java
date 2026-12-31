@@ -8,7 +8,7 @@ import dev.realmframework.core.diagnostics.Diagnostics;
  * <p>Closing the handle stops the server, releases every thread it started and closes the
  * container, which runs {@code @OnAbdication} hooks on created singleton Guilds. After close,
  * {@link #bean(Class)} and {@link #bean(String)} throw {@link IllegalStateException}, while
- * {@link #diagnostics()} remains usable.
+ * {@link #diagnostics()} and {@link #ledger()} remain usable.
  */
 public interface RealmHandle extends AutoCloseable {
 
@@ -41,6 +41,13 @@ public interface RealmHandle extends AutoCloseable {
      * This is primarily intended for tests and diagnostic tools.
      */
     Diagnostics diagnostics();
+
+    /**
+     * Returns the bounded calamity ledger recording every calamity decision. It remains readable
+     * both before and after {@link #close()}. This is primarily intended for tests and diagnostic
+     * tools.
+     */
+    CalamityLedger ledger();
 
     /**
      * Stops the server, releases every thread it started and closes the container. Idempotent:

@@ -1,5 +1,6 @@
 package dev.realmframework.test;
 
+import dev.realmframework.core.CalamityLedger;
 import dev.realmframework.core.RealmHandle;
 import dev.realmframework.core.config.Edicts;
 import dev.realmframework.guilds.RoyalCalendar;
@@ -35,6 +36,15 @@ class GuildParameterTest {
     void bothResolvable(TownCrier crier, RoyalCalendar calendar) {
         assertNotNull(crier, "TownCrier should be non-null");
         assertNotNull(calendar, "RoyalCalendar should be non-null");
+    }
+
+    @Test
+    void calamityLedgerIsInjectable(CalamityLedger ledger, RealmHandle handle) {
+        assertNotNull(ledger, "CalamityLedger should be resolved as a test parameter");
+        assertSame(handle.ledger(), ledger,
+                "CalamityLedger parameter should be the handle's ledger");
+        assertSame(handle.bean(CalamityLedger.class), ledger,
+                "CalamityLedger parameter should be the provided bean instance");
     }
 
     @Test

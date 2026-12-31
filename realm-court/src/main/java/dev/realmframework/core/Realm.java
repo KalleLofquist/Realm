@@ -1,16 +1,13 @@
 package dev.realmframework.core;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.realmframework.calamities.DragonAttack;
-import dev.realmframework.calamities.DragonAttackInterceptor;
-import dev.realmframework.calamities.TerminalInterception;
+import dev.realmframework.calamities.CalamityEngine;
 import dev.realmframework.core.banner.BannerPrinter;
 import dev.realmframework.core.calamity.DisplayNames;
 import dev.realmframework.core.calamity.UnderSiegeInspector;
 import dev.realmframework.core.config.Edicts;
 import dev.realmframework.core.config.EdictsLoader;
 import dev.realmframework.core.di.Container;
-import dev.realmframework.core.di.InterceptionFactory;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.core.diagnostics.Diagnostics;
 import dev.realmframework.core.diagnostics.RealmDiagnostic;
@@ -127,7 +124,6 @@ public final class Realm {
 
     private static RealmHandle boot(Builder config, Class<?> kingdomClass, Diagnostics diagnostics) {
         Banner bannerMode = resolveBanner(config.banner);
-        double dragonProbability = DragonAttack.probabilityFromSystem();
 
         Kingdom kingdom = kingdomClass.getAnnotation(Kingdom.class);
         if (kingdom == null) {
@@ -148,6 +144,9 @@ public final class Realm {
                 kingdomClass.getClassLoader(),
                 environment);
 
+        CalamityEngine calamityEngine = new CalamityEngine(config.seed, config.clock, edicts, diagnostics);
+        CalamityLedger ledger = calamityEngine.ledger();
+
         ClassScanner scanner = new ClassGraphScanner(kingdomClass.getClassLoader());
         Map<String, Class<?>> classesByName = new LinkedHashMap<>();
         for (String basePackage : packages) {
@@ -162,16 +161,13 @@ public final class Realm {
             }
         }
 
-        InterceptionFactory interceptionFactory = (beanClass, displayName) ->
-                new DragonAttackInterceptor(config.seed, dragonProbability, beanClass, displayName,
-                        TerminalInterception.INSTANCE);
-
         TownCrier townCrier = new TownCrier(diagnostics);
         RoyalCalendar calendar = new RoyalCalendar(diagnostics);
 
-        Container container = new Container(guildTypes, diagnostics, interceptionFactory,
+        Container container = new Container(guildTypes, diagnostics, calamityEngine,
                 Map.of(Edicts.class, edicts, Clock.class, config.clock,
-                        TownCrier.class, townCrier, RoyalCalendar.class, calendar));
+                        TownCrier.class, townCrier, RoyalCalendar.class, calendar,
+                        CalamityLedger.class, ledger));
         container.initialize();
 
         TownCrierRegistrar.register(container, townCrier);
@@ -195,10 +191,12 @@ public final class Realm {
             transport.start();
             int port = transport.port();
             BannerPrinter.State state = new BannerPrinter.State(
-                    container.definitions().size(), port, config.seed, dragonProbability, dragonTargets);
+                    container.definitions().size(), port, config.seed,
+                    calamityEngine.settings().dragonProbability(), dragonTargets);
             BannerPrinter.print(state, bannerMode, System.out);
             calendar.start();
-            return new RealmRuntime(port, config.seed, transport, calendar, townCrier, container, diagnostics);
+            return new RealmRuntime(port, config.seed, transport, calendar, townCrier, container, diagnostics,
+                    ledger);
         } catch (RuntimeException | Error e) {
             try {
                 if (transport != null) {

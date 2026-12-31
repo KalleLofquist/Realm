@@ -1,0 +1,8 @@
+realm:
+  calamities:
+    max-delay-millis: 250
+    ledger:
+      capacity: 7
+    dragon-attack:
+      probability: 0.25
+      severity: 0.5

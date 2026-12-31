@@ -1,5 +1,6 @@
 package dev.realmframework.test;
 
+import dev.realmframework.core.CalamityLedger;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
 import dev.realmframework.core.config.Edicts;
@@ -23,7 +24,8 @@ import java.time.format.DateTimeParseException;
 /**
  * JUnit 5 extension backing {@link RealmTest}. Boots a fresh realm before each test
  * method and closes it after. Resolves {@link RealmHandle}, {@link MutableClock},
- * {@link Clock}, {@link Edicts}, {@link dev.realmframework.guilds.TownCrier} and
+ * {@link Clock}, {@link Edicts}, {@link CalamityLedger},
+ * {@link dev.realmframework.guilds.TownCrier} and
  * {@link dev.realmframework.guilds.RoyalCalendar} as test method parameters.
  *
  * <p>Use via {@link RealmTest} — do not register this extension directly.
@@ -100,6 +102,7 @@ public final class RealmTestExtension
                 || type == Clock.class
                 || type == MutableClock.class
                 || type == Edicts.class
+                || type == CalamityLedger.class
                 || type == TownCrier.class
                 || type == RoyalCalendar.class;
     }
@@ -122,6 +125,9 @@ public final class RealmTestExtension
         }
         if (type == Edicts.class) {
             return state.handle().bean(Edicts.class);
+        }
+        if (type == CalamityLedger.class) {
+            return state.handle().ledger();
         }
         if (type == TownCrier.class) {
             return state.handle().bean(TownCrier.class);

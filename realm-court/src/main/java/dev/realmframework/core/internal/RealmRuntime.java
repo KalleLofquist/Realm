@@ -1,5 +1,6 @@
 package dev.realmframework.core.internal;
 
+import dev.realmframework.core.CalamityLedger;
 import dev.realmframework.core.RealmHandle;
 import dev.realmframework.core.di.Container;
 import dev.realmframework.core.diagnostics.Diagnostics;
@@ -26,10 +27,12 @@ public final class RealmRuntime implements RealmHandle {
     private final TownCrier townCrier;
     private final Container container;
     private final Diagnostics diagnostics;
+    private final CalamityLedger ledger;
     private final AtomicBoolean closed = new AtomicBoolean(false);
 
     public RealmRuntime(int port, long seed, HttpTransport transport, RoyalCalendar calendar,
-                        TownCrier townCrier, Container container, Diagnostics diagnostics) {
+                        TownCrier townCrier, Container container, Diagnostics diagnostics,
+                        CalamityLedger ledger) {
         this.port = port;
         this.seed = seed;
         this.transport = Objects.requireNonNull(transport, "transport");
@@ -37,6 +40,7 @@ public final class RealmRuntime implements RealmHandle {
         this.townCrier = Objects.requireNonNull(townCrier, "townCrier");
         this.container = Objects.requireNonNull(container, "container");
         this.diagnostics = Objects.requireNonNull(diagnostics, "diagnostics");
+        this.ledger = Objects.requireNonNull(ledger, "ledger");
     }
 
     @Override
@@ -66,6 +70,11 @@ public final class RealmRuntime implements RealmHandle {
     @Override
     public Diagnostics diagnostics() {
         return diagnostics;
+    }
+
+    @Override
+    public CalamityLedger ledger() {
+        return ledger;
     }
 
     public boolean closed() {

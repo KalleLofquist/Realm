@@ -49,18 +49,37 @@ public final class DragonAttack {
         return value;
     }
 
-    /** Decides whether the dragon strikes on a given call. */
-    public static boolean fires(long seed, String methodSignature, long callIndex, double probability) {
-        if (probability <= 0.0) {
-            return false;
-        }
-        if (probability >= 1.0) {
-            return true;
-        }
+    /** The deterministic roll and the resulting decision for a single call. */
+    public record Decision(double roll, boolean fires) {
+    }
+
+    /**
+     * The deterministic roll in {@code [0, 1)} for a given seed, method signature and call index.
+     * Both {@link #fires} and {@link #decide} are built from these same roll bits.
+     */
+    public static double roll(long seed, String methodSignature, long callIndex) {
         long mixed = mix64(seed ^ mix64(fnv1a64(methodSignature)) ^ mix64(callIndex * GOLDEN_GAMMA));
         // 53 high-quality bits mapped uniformly onto [0, 1).
-        double roll = (mixed >>> 11) * 0x1.0p-53;
-        return roll < probability;
+        return (mixed >>> 11) * 0x1.0p-53;
+    }
+
+    /** Decides whether the dragon strikes on a given call, exposing the roll for the ledger. */
+    public static Decision decide(long seed, String methodSignature, long callIndex, double probability) {
+        double roll = roll(seed, methodSignature, callIndex);
+        boolean fires;
+        if (probability <= 0.0) {
+            fires = false;
+        } else if (probability >= 1.0) {
+            fires = true;
+        } else {
+            fires = roll < probability;
+        }
+        return new Decision(roll, fires);
+    }
+
+    /** Decides whether the dragon strikes on a given call. */
+    public static boolean fires(long seed, String methodSignature, long callIndex, double probability) {
+        return decide(seed, methodSignature, callIndex, probability).fires();
     }
 
     /** Stable method signature used as part of the deterministic decision input. */

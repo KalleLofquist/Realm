@@ -118,7 +118,11 @@ $env:JAVA_TOOL_OPTIONS = "-Drealm.calamities.dragon-attack.probability=1.0"  # a
 | `Realm.builder().banner(Banner)` | `realm.banner` property, else console-dependent | `VERBOSE`, `QUIET` (log lines only) or `OFF`. |
 | `Realm.builder().clock(Clock)` | `Clock.systemUTC()` | Clock injected into Guilds as a framework bean; use `Clock.fixed(...)` for deterministic time. |
 | `-Drealm.banner=VERBOSE\|QUIET\|OFF` | `VERBOSE` with a console, `QUIET` without; invalid values fall back to `VERBOSE` | Banner mode when the builder does not set one. |
-| `-Drealm.calamities.dragon-attack.probability=0.05` | `0.05` | Per-call dragon probability, `0.0`–`1.0`. |
+| `-Drealm.calamities.dragon-attack.probability=0.05` | `0.05` | Per-call dragon probability, `0.0`–`1.0` (may also be set as the matching Edict key when the system property is absent). |
+| `realm.calamities.enabled` | `true` | Global calamity kill switch; `false` leaves besieged Guilds proxied but makes no calamity decisions. |
+| `realm.calamities.max-delay-millis` | `5000` | Upper bound for calamity delays, `>= 0`. |
+| `realm.calamities.ledger.capacity` | `10000` | Maximum calamity ledger entries retained before the oldest are dropped, `>= 1`. |
+| `realm.calamities.<calamity-kebab>.severity` | `1.0` | Per-calamity severity in `[0.0, 1.0]` (for example `realm.calamities.dragon-attack.severity`); scales the effective probability. |
 | `Realm.builder().profiles(String...)` | `realm.profiles.active` property, else `REALM_PROFILES_ACTIVE` env, else none | Active profiles (comma-separated in property/env). Calling with no arguments selects no profiles and overrides the property/env. |
 | `-Drealm.profiles.active=dev,prod` | none | Comma-separated active profiles when the builder does not set any. |
 | `REALM_<UPPER_SNAKE>` env | none | Edict overrides at the highest precedence: strip `REALM_`, lowercase, replace `_` with `.` (`REALM_TREASURY_TAX_RATE` → `treasury.tax.rate`). `REALM_PROFILES_ACTIVE` is reserved. |
@@ -136,7 +140,8 @@ try (RealmHandle realm = Realm.builder()
 `RealmHandle.close()` stops the HTTP server and its virtual-thread executor, closes the
 container (running `@OnAbdication` hooks on already-created singletons in reverse creation
 order) and is idempotent; no non-daemon threads are left behind. After `close()`, bean
-lookups throw `IllegalStateException` while `diagnostics()` remains readable.
+lookups throw `IllegalStateException` while `diagnostics()` and the bounded `ledger()`
+remain readable.
 
 ### Royal Edicts (YAML configuration)
 
@@ -265,6 +270,7 @@ after. Test parameters resolved automatically:
 | `RealmHandle` | The running realm for this test |
 | `MutableClock` / `Clock` | The controllable clock passed to the realm |
 | `Edicts` | The loaded configuration |
+| `CalamityLedger` | The realm's bounded calamity ledger |
 | `TownCrier` | The realm's event bus for this test |
 | `RoyalCalendar` | The realm's job scheduler for this test |
 
@@ -499,6 +505,7 @@ delivered by the Royal Advisor. Examples:
 | `REALM-CFG-003` | Invalid configuration source, profile or YAML (`realm.yml` / `realm-{profile}.yml`) |
 | `REALM-CFG-004` | Required edict key missing or blank |
 | `REALM-CFG-005` | Edict value has the wrong shape or cannot be converted to the requested type |
+| `REALM-CFG-006` | Invalid calamity setting (severity, ledger capacity, max delay or enabled flag) |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config (including a public `@RoyalDecree` on a prototype Guild), bind failure |
 | `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
 | `REALM-EVT-001` | Invalid `@OnProclamation` declaration or prototype listener |
@@ -565,6 +572,9 @@ The tests cover:
 - banner shape and `realm.banner` modes,
 - unannotated private helpers on besieged Guilds are allowed; `private @UnderSiege` → `REALM-CAL-001`,
 - concurrent dragon calls (each per-method index used exactly once) and the diagnostic record cap,
+- bounded calamity ledger (FIFO drop, overflow count, immutable snapshots, clear, thread safety)
+  and calamity settings resolution (defaults, system-property-over-Edicts precedence,
+  `REALM-CFG-002`/`REALM-CFG-006` validation, read once at boot, kill switch and severity scaling),
 - percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
 - Royal Archives: `InMemoryArchive` thread-safety, insertion order, `save`/`findById`/
   `findAll`/`deleteById`/`existsById`/`count`/`clear`, null-id rejection.
