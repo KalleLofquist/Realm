@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -69,6 +70,7 @@ public final class Container {
     private final List<Definition> definitions;
     private final Map<Class<?>, Definition> definitionsByType;
     private final Map<String, Definition> definitionsByName;
+    private final Map<Class<?>, Set<Class<?>>> dependencyGraph;
     private final Diagnostics diagnostics;
     private final InterceptionFactory interceptionFactory;
     private final Map<Class<?>, Object> providedBeans;
@@ -122,6 +124,56 @@ public final class Container {
         this.definitions = List.copyOf(registered);
         this.definitionsByType = Collections.unmodifiableMap(byType);
         this.definitionsByName = Collections.unmodifiableMap(byName);
+        this.dependencyGraph = computeDependencyGraph();
+    }
+
+    /**
+     * The direct constructor-injection dependency edges between concrete {@code @Guild} bean types:
+     * each bean type maps to the sorted set of concrete Guild types resolved for its constructor
+     * parameters. Framework-provided beans and parameters whose type does not resolve to a unique
+     * Guild candidate are omitted. Computed at construction, before {@link #initialize()} creates
+     * or proxies any beans.
+     */
+    public Map<Class<?>, Set<Class<?>>> dependencyGraph() {
+        return dependencyGraph;
+    }
+
+    private Map<Class<?>, Set<Class<?>>> computeDependencyGraph() {
+        Map<Class<?>, Set<Class<?>>> graph = new LinkedHashMap<>();
+        for (Definition definition : definitions) {
+            Set<Class<?>> dependencies = new TreeSet<>(Comparator.comparing(Class::getName));
+            Constructor<?>[] constructors = definition.type().getDeclaredConstructors();
+            if (constructors.length == 1) {
+                for (Parameter parameter : constructors[0].getParameters()) {
+                    Class<?> resolved = resolveGraphDependency(parameter);
+                    if (resolved != null) {
+                        dependencies.add(resolved);
+                    }
+                }
+            }
+            graph.put(definition.type(), Collections.unmodifiableSet(dependencies));
+        }
+        return Collections.unmodifiableMap(graph);
+    }
+
+    private Class<?> resolveGraphDependency(Parameter parameter) {
+        Class<?> requestedType = parameter.getType();
+        // Provided beans are resolved by their exact type and never count as Guild edges.
+        if (providedBeans.containsKey(requestedType)) {
+            return null;
+        }
+        String qualifier = qualifierOf(parameter);
+        List<Class<?>> candidates = new ArrayList<>();
+        for (Definition definition : definitions) {
+            if (!requestedType.isAssignableFrom(definition.type())) {
+                continue;
+            }
+            if (qualifier != null && !matchesQualifier(definition, qualifier)) {
+                continue;
+            }
+            candidates.add(definition.type());
+        }
+        return candidates.size() == 1 ? candidates.get(0) : null;
     }
 
     private static Map<Class<?>, Object> copyProvidedBeans(Map<Class<?>, Object> providedBeans) {
@@ -408,7 +460,7 @@ public final class Container {
 
     private Object maybeIntercept(Definition definition, Object realInstance) {
         Class<?> beanType = definition.type();
-        if (!UnderSiegeInspector.applies(beanType)) {
+        if (!interceptionFactory.requiresInterception(beanType)) {
             recordIntercepted(definition, false);
             return realInstance;
         }

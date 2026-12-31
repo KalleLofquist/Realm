@@ -41,7 +41,12 @@ Options considered:
 
 Guilds that are subject to at least one calamity (`@UnderSiege` on the class or a
 method) are wrapped in a **ByteBuddy-generated subclass** created with
-`MethodDelegation`.
+`MethodDelegation`. From M4, Guilds that are the target of a Bandit Raid dependency edge
+(consumers declare `Calamity.BANDIT_RAID` and inject the dependency) are also wrapped so
+the incoming edge guard can sit outermost on the dependency, even when the dependency has
+no `@UnderSiege` of its own. `InterceptionFactory.requiresInterception(Class<?>)` is the
+seam consulted by the container; its default delegates to `@UnderSiege` inspection and the
+calamity engine overrides it to include bandit-edge dependency targets.
 
 - The container constructs the real Guild instance normally via constructor injection.
 - A generated subclass overrides every public, non-final, non-static, non-synthetic
@@ -59,7 +64,8 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
 - `equals`, `hashCode` and `toString` bypass the chain and delegate to the real instance
   (`equals` additionally treats the proxy and its target as equal so it stays reflexive
   and symmetric for the common cases).
-- Guilds without `@UnderSiege` are not proxied at all.
+- Guilds without `@UnderSiege` are not proxied, except dependency targets of a Guild
+  declaring `Calamity.BANDIT_RAID` (proxied so the incoming edge guard can fail a cut call).
 - Lifecycle hooks (`@OnCoronation`, `@OnAbdication`) run on the real unproxied instance:
   coronation runs after construction/injection and before wrapping; abdication runs at
   close on the real target. Because non-public instance methods make a Guild unproxyable,
@@ -121,6 +127,11 @@ method) are wrapped in a **ByteBuddy-generated subclass** created with
   are not part of the M0 contract. An unannotated `private` helper method is allowed: it
   runs on the real target when reached through an intercepted public entry point. A
   `private` `@UnderSiege` method triggers `REALM-CAL-001` because it cannot be observed.
+- **A bandit-edge dependency target must be proxyable to fail calls.** If such a dependency
+  is final/non-public or otherwise unproxyable, it emits `REALM-CAL-001` and stays
+  unwrapped; the consumer's outgoing bandit raid still records `EDGE_CUT` but the call to
+  the dependency is not blocked. Bandit self-invocation behaves like any other
+  self-invocation: the edge context is only observed across proxy entry points.
 - **Generated proxy types live in a wrapper class loader** (child of the bean's loader),
   so they are assignable to the bean class but not loaded by the same loader. No code
   should depend on `proxy.getClass() == Bean.class`; use `instanceof` / the declared

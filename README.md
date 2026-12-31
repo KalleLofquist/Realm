@@ -13,8 +13,8 @@ constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JD
 **Status:** M0 "The Proclamation", M1 "The Founding", M2 "The Royal Court" and **M3 "The
 Guilds" are complete**. M4 "The Calamities" is under way: `realm-calamities` ships the
 calamity engine, severity settings, bounded ledger and the Dragon Attack, Plague,
-Peasant Rebellion and Famine calamities (Bandit Raid, Winter Is Coming and the King's Madness
-arrive in later slices). The framework ships as `realm-core` (DI, config, scan,
+Peasant Rebellion, Famine and Bandit Raid calamities (Winter Is Coming and the King's
+Madness arrive in later slices). The framework ships as `realm-core` (DI, config, scan,
 diagnostics, calamity contracts), `realm-calamities` (engine, ledger, calamity behaviours),
 `realm-court` (HTTP transport, routing, codec, error mapping), `realm-guilds` (Royal
 Archives, Town Crier, Royal Calendar) and `realm-test` (JUnit 5 harness). M3 added
@@ -181,6 +181,32 @@ the inner links (no plague delay, dragon roll or peasant roll), and a slot is re
 inner calamity throws. `realm.calamities.enabled=false` suppresses every calamity, including
 Famine, Plague and Peasant Rebellion.
 
+**Bandit Raid** (`Calamity.BANDIT_RAID`) fails a dependency edge between two Guilds. The
+container computes its direct constructor-injection dependency graph at boot
+(`Container.dependencyGraph()`), skipping provided beans and unresolved/ambiguous edges. When
+a Guild declares `BANDIT_RAID`, every chosen covered call rolls against the effective
+probability (`realm.calamities.bandit-raid.probability × severity`, clamped to `[0.0, 1.0]`).
+On a hit the raid deterministically selects one direct dependency edge (sorted by class name)
+and records `EDGE_CUT` in the ledger; on a miss it records `NOT_TRIGGERED`. While the cut edge
+is active on the calling thread, any intercepted call to the dependency fails with
+`BanditRaidException` (diagnostic `REALM-CAL-006`), regardless of the dependency's own
+`@UnderSiege` annotations. The cut context is thread-local, stack-safe for nested calls, and
+always cleared in a `finally` block, so direct calls to the dependency succeed and a failed
+call never leaks to later calls. A dependency Guild targeted by a bandit edge is proxied even
+when it has no `@UnderSiege`; an unproxyable dependency emits `REALM-CAL-001` and the edge cut
+is still recorded but cannot fail the call. The fixed chain is **Bandit incoming guard (edge
+targets only) → Famine → Plague → Dragon Attack → Peasant Rebellion → Bandit outgoing
+(consumers only) → the real Guild method**. Over HTTP a cut edge answers `503` with
+`X-Realm-Calamity: BANDIT_RAID`:
+
+```
+HTTP/1.1 503 Service Unavailable
+X-Realm-Seed: 42
+X-Realm-Calamity: BANDIT_RAID
+
+{"code":"REALM-CAL-006","message":"Bandits have cut the road between Bandit Consumer Guild and Bandit Dependency Guild; the request could not pass."}
+```
+
 ## Configuration
 
 | Property / builder | Default | Meaning |
@@ -197,6 +223,7 @@ Famine, Plague and Peasant Rebellion.
 | `realm.calamities.famine.capacity` | `4` | Base Famine concurrent capacity, `>= 1`; shrunk by `realm.calamities.famine.severity`. |
 | `realm.calamities.famine.queue` | `8` | Maximum number of callers waiting for a Famine slot, `>= 0` (`0` refuses immediately when all slots are busy). |
 | `realm.calamities.famine.wait-millis` | `1000` | Maximum real wait for a Famine slot in milliseconds, `>= 0` (`0` disables waiting). |
+| `realm.calamities.bandit-raid.probability` | `0.05` | Per-call bandit-raid probability, `0.0`–`1.0`; scaled by `realm.calamities.bandit-raid.severity`. |
 | `realm.calamities.enabled` | `true` | Global calamity kill switch; `false` leaves besieged Guilds proxied but makes no calamity decisions. |
 | `realm.calamities.max-delay-millis` | `5000` | Upper bound for calamity delays, `>= 0`. |
 | `realm.calamities.ledger.capacity` | `10000` | Maximum calamity ledger entries retained before the oldest are dropped, `>= 1`. |
@@ -513,20 +540,24 @@ Rules of the road:
   `404` unknown path, `405` wrong method (with `Allow`), `413` request body over 1 MiB
   (`REALM-HTTP-007`), `500` unhandled exception, `503` + `X-Realm-Calamity` when a dragon
   strikes (`DRAGON_ATTACK`, `REALM-CAL-002`), the peasants rebel (`PEASANT_REBELLION`,
-  `REALM-CAL-004`) or Famine refuses a call (`FAMINE`, `REALM-CAL-005`).
+  `REALM-CAL-004`), Famine refuses a call (`FAMINE`, `REALM-CAL-005`) or a bandit raid cuts a
+  dependency edge (`BANDIT_RAID`, `REALM-CAL-006`).
 - **Custom HTTP errors:** throw `HttpRoyalDispute(statusCode, code, message)` from a Guild
   method to signal a specific 4xx–5xx HTTP status. The body will be
   `{"code":"...","message":"..."}` with the given code and message. Calamities take
   precedence: if a dragon strikes on the same call the response is `503` +
   `X-Realm-Calamity: DRAGON_ATTACK` regardless of any `HttpRoyalDispute`, a peasant
-  rebellion maps to `503` + `X-Realm-Calamity: PEASANT_REBELLION` with `REALM-CAL-004`, and a
+  rebellion maps to `503` + `X-Realm-Calamity: PEASANT_REBELLION` with `REALM-CAL-004`, a
   Famine refusal (which happens before the method runs) maps to `503` +
-  `X-Realm-Calamity: FAMINE` with `REALM-CAL-005`.
+  `X-Realm-Calamity: FAMINE` with `REALM-CAL-005`, and a bandit edge cut maps to `503` +
+  `X-Realm-Calamity: BANDIT_RAID` with `REALM-CAL-006`.
 - **Besieged Guilds:** an unannotated `private` helper method on a besieged Guild is allowed
   (it runs on the real target through the intercepted public entry point). `private @UnderSiege`,
   package-private/protected, and `public final` methods cannot be intercepted and yield `REALM-CAL-001`.
   Lifecycle hooks on a besieged Guild should therefore be `private` or `public` non-final; a
-  package-private or protected hook seals the Guild with `REALM-CAL-001`.
+  package-private or protected hook seals the Guild with `REALM-CAL-001`. A Guild that is a
+  target of a `BANDIT_RAID` edge is also proxied (incoming edge guard) even without
+  `@UnderSiege`; an unproxyable target emits `REALM-CAL-001` and cannot fail cut calls.
 - **Lookups:** `RealmHandle.bean(...)` and `Container.get(...)` return cached singletons and
   fresh prototypes; an unknown name or type throws `REALM-DI-001`. After `close()` lookups
   throw `IllegalStateException`; `diagnostics()` stays readable.
@@ -586,11 +617,12 @@ delivered by the Royal Advisor. Examples:
 | `REALM-CAL-003` | Unexpected proxy-generation failure — emitted as a warning, startup continues unwrapped |
 | `REALM-CAL-004` | Peasant rebellion (HTTP 503 + `X-Realm-Calamity: PEASANT_REBELLION`) |
 | `REALM-CAL-005` | Famine refusal — capacity and queue exhausted or wait timed out (HTTP 503 + `X-Realm-Calamity: FAMINE`) |
+| `REALM-CAL-006` | Bandit raid — a dependency edge was cut (WARN; HTTP 503 + `X-Realm-Calamity: BANDIT_RAID`) |
 | `REALM-CFG-001` / `002` | Invalid `@Kingdom` setup / invalid dragon probability property |
 | `REALM-CFG-003` | Invalid configuration source, profile or YAML (`realm.yml` / `realm-{profile}.yml`) |
 | `REALM-CFG-004` | Required edict key missing or blank |
 | `REALM-CFG-005` | Edict value has the wrong shape or cannot be converted to the requested type |
-| `REALM-CFG-006` | Invalid calamity setting (severity, plague/peasant probabilities, plague delay, famine capacity/queue/wait, ledger capacity, max delay or enabled flag) |
+| `REALM-CFG-006` | Invalid calamity setting (severity, plague/peasant/bandit probabilities, plague delay, famine capacity/queue/wait, ledger capacity, max delay or enabled flag) |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config (including a public `@RoyalDecree` on a prototype Guild), bind failure |
 | `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
 | `REALM-EVT-001` | Invalid `@OnProclamation` declaration or prototype listener |
@@ -680,9 +712,14 @@ The tests cover:
   with JSON code and no stack trace, slot release on throwing Guild methods and inner dragon
   strikes, global kill switch, severity shrink/disable, and Famine outermost in a multi-calamity
   chain (a refused call never reaches the dragon),
-- multi-calamity chain composition (Famine → Plague → Dragon Attack → Peasant Rebellion), method-level
-  `@UnderSiege` overriding class-level, and independent per-calamity call counters leaving dragon
-  hit indices unchanged,
+- Bandit Raid settings validation (`REALM-CFG-006`), severity-scaled effective probability,
+  deterministic edge selection, outgoing/incoming edge interception with thread-local stack
+  cleanup, direct calls unaffected, unproxyable dependency `REALM-CAL-001`, prototype fresh
+  chains, HTTP 503 `BANDIT_RAID` + `REALM-CAL-006`, and container dependency graph resolution
+  (provided/ambiguous/qualified/interface edges, immutable sorted sets),
+- multi-calamity chain composition (Bandit incoming/outgoing → Famine → Plague → Dragon Attack →
+  Peasant Rebellion), method-level `@UnderSiege` overriding class-level, and independent
+  per-calamity call counters leaving dragon hit indices unchanged,
 - percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
 - Royal Archives: `InMemoryArchive` thread-safety, insertion order, `save`/`findById`/
   `findAll`/`deleteById`/`existsById`/`count`/`clear`, null-id rejection.
@@ -712,7 +749,7 @@ AGENTS.md                      guide for agents working in this repo
 LICENSE                        Apache License 2.0
 CONTRIBUTING.md                how to build, test and contribute
 realm-core/                    DI · config · scan · diagnostics · calamity contracts
-realm-calamities/              calamity engine · ledger · dragon, plague, peasant rebellion, famine
+realm-calamities/              calamity engine · ledger · dragon, plague, peasant rebellion, famine, bandit raid
 realm-guilds/                  Royal Archives · Town Crier · Royal Calendar
 realm-court/                   HTTP transport · routing · codec · error mapping
 realm-test/                    JUnit 5 harness (@RealmTest, MutableClock)
@@ -760,7 +797,7 @@ Key package in `realm-calamities`:
 ```
 dev.realmframework.calamities      CalamityEngine, CalamitySettings, BoundedCalamityLedger,
                                   DragonAttack, Plague, PeasantRebellion, Famine, FamineGate,
-                                  interceptors
+                                  BanditRaid, BanditEdgeContext, interceptors
 ```
 
 Key package in `realm-test`:

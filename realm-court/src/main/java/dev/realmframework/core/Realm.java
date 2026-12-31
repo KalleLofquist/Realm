@@ -168,6 +168,7 @@ public final class Realm {
                 Map.of(Edicts.class, edicts, Clock.class, config.clock,
                         TownCrier.class, townCrier, RoyalCalendar.class, calendar,
                         CalamityLedger.class, ledger));
+        calamityEngine.setDependencyGraph(container.dependencyGraph());
         container.initialize();
 
         TownCrierRegistrar.register(container, townCrier);

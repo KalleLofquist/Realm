@@ -32,13 +32,21 @@ public final class UnderSiegeInspector {
 
     /** True when {@code @UnderSiege} names DRAGON_ATTACK (used for banner dragon targets). */
     public static boolean hasActiveCalamity(Class<?> beanClass) {
+        return declares(beanClass, Calamity.DRAGON_ATTACK);
+    }
+
+    /**
+     * True when {@code @UnderSiege} names the given calamity anywhere on the class or any of its
+     * method declarations (including inherited methods).
+     */
+    public static boolean declares(Class<?> beanClass, Calamity calamity) {
         UnderSiege onClass = beanClass.getAnnotation(UnderSiege.class);
-        if (onClass != null && contains(onClass, Calamity.DRAGON_ATTACK)) {
+        if (onClass != null && contains(onClass, calamity)) {
             return true;
         }
         for (Method method : methodsOf(beanClass)) {
             UnderSiege onMethod = method.getAnnotation(UnderSiege.class);
-            if (onMethod != null && contains(onMethod, Calamity.DRAGON_ATTACK)) {
+            if (onMethod != null && contains(onMethod, calamity)) {
                 return true;
             }
         }
