@@ -1,9 +1,9 @@
 package dev.realmframework.core.proxy;
 
+import dev.realmframework.calamities.TerminalInterception;
 import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
-import dev.realmframework.core.calamity.TerminalInterception;
 import dev.realmframework.core.di.Container;
 import dev.realmframework.core.internal.RealmRuntime;
 import dev.realmframework.fixtures.proxy.PlainGuild;

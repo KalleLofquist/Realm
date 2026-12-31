@@ -1,10 +1,10 @@
 package dev.realmframework.core.di;
 
+import dev.realmframework.calamities.DragonAttack;
+import dev.realmframework.calamities.TerminalInterception;
 import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
-import dev.realmframework.core.calamity.DragonAttack;
-import dev.realmframework.core.calamity.TerminalInterception;
 import dev.realmframework.core.diagnostics.Advisor;
 import dev.realmframework.core.diagnostics.Diagnostics;
 import dev.realmframework.core.internal.RealmRuntime;

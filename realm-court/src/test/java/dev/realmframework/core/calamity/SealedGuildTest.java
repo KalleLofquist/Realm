@@ -1,5 +1,6 @@
 package dev.realmframework.core.calamity;
 
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;

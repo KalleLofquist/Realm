@@ -1,6 +1,6 @@
 package dev.realmframework.core.di;
 
-import dev.realmframework.core.calamity.TerminalInterception;
+import dev.realmframework.calamities.TerminalInterception;
 import dev.realmframework.core.diagnostics.Advisor;
 import dev.realmframework.core.diagnostics.Diagnostics;
 import dev.realmframework.fixtures.m1provided.CourtHeraldGuild;

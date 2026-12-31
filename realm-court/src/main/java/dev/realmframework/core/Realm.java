@@ -1,11 +1,11 @@
 package dev.realmframework.core;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.realmframework.calamities.DragonAttack;
+import dev.realmframework.calamities.DragonAttackInterceptor;
+import dev.realmframework.calamities.TerminalInterception;
 import dev.realmframework.core.banner.BannerPrinter;
 import dev.realmframework.core.calamity.DisplayNames;
-import dev.realmframework.core.calamity.DragonAttack;
-import dev.realmframework.core.calamity.DragonAttackInterceptor;
-import dev.realmframework.core.calamity.TerminalInterception;
 import dev.realmframework.core.calamity.UnderSiegeInspector;
 import dev.realmframework.core.config.Edicts;
 import dev.realmframework.core.config.EdictsLoader;

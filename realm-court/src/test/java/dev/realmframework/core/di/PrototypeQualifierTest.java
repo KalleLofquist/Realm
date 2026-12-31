@@ -1,9 +1,9 @@
 package dev.realmframework.core.di;
 
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
-import dev.realmframework.core.calamity.DragonAttack;
 import dev.realmframework.core.internal.RealmRuntime;
 import dev.realmframework.fixtures.m1qualifier.prototypes.GoldRelicPrototypeGuild;
 import dev.realmframework.fixtures.m1qualifier.prototypes.PrototypeRelicConsumerGuild;

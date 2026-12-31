@@ -1,5 +1,6 @@
-package dev.realmframework.core.calamity;
+package dev.realmframework.calamities;
 
+import dev.realmframework.core.RealmDispute;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
@@ -68,8 +69,11 @@ class CrossProcessDeterminismTest {
         String javaHome = System.getProperty("java.home");
         String javaExecutable = javaHome + File.separator + "bin" + File.separator
                 + (isWindows() ? "java.exe" : "java");
+        // realm-calamities lives in its own module: the probe also needs realm-core on its
+        // classpath because DragonAttack references core diagnostics types.
         String classpath = codeSource(DeterminismProbe.class) + File.pathSeparator
-                + codeSource(DragonAttack.class);
+                + codeSource(DragonAttack.class) + File.pathSeparator
+                + codeSource(RealmDispute.class);
 
         ProcessBuilder builder = new ProcessBuilder(
                 javaExecutable,

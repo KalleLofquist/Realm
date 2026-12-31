@@ -1,6 +1,6 @@
 package dev.realmframework.core;
 
-import dev.realmframework.core.calamity.DragonAttack;
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.fixtures.minimal.MinimalKingdom;
 import org.junit.jupiter.api.AfterEach;

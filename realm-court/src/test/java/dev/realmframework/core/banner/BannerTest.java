@@ -1,9 +1,9 @@
 package dev.realmframework.core.banner;
 
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
-import dev.realmframework.core.calamity.DragonAttack;
 import dev.realmframework.fixtures.minimal.MinimalKingdom;
 import dev.realmframework.fixtures.treasury.TreasuryFixtureKingdom;
 import org.junit.jupiter.api.AfterEach;

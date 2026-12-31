@@ -1,9 +1,9 @@
 package dev.realmframework.core.proxy;
 
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
-import dev.realmframework.core.calamity.DragonAttack;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.core.diagnostics.RealmDiagnostic;
 import dev.realmframework.fixtures.nonpublic.packageprivate.PackagePrivateMethodGuild;

@@ -1,6 +1,6 @@
 package dev.realmframework.core;
 
-import dev.realmframework.core.calamity.DragonAttack;
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.fixtures.treasury.TreasuryFixtureGuild;
 import dev.realmframework.fixtures.treasury.TreasuryFixtureKingdom;
 import org.junit.jupiter.api.AfterEach;

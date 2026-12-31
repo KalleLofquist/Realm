@@ -1,4 +1,4 @@
-package dev.realmframework.core.calamity;
+package dev.realmframework.calamities;
 
 import dev.realmframework.core.RealmDispute;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;

@@ -1,4 +1,4 @@
-package dev.realmframework.core.calamity;
+package dev.realmframework.calamities;
 
 import org.junit.jupiter.api.Test;
 

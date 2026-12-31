@@ -2,7 +2,7 @@ package dev.realmframework.core;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.realmframework.core.calamity.DragonAttack;
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.fixtures.emptykingdom.EmptyKingdom;
 import dev.realmframework.fixtures.literalvariable.LiteralVariableKingdom;

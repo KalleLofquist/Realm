@@ -1,4 +1,4 @@
-package dev.realmframework.core.calamity;
+package dev.realmframework.calamities;
 
 import dev.realmframework.core.Interception;
 import dev.realmframework.core.Invocation;

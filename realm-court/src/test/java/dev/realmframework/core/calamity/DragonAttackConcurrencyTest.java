@@ -1,5 +1,8 @@
 package dev.realmframework.core.calamity;
 
+import dev.realmframework.calamities.DragonAttack;
+import dev.realmframework.calamities.DragonAttackInterceptor;
+import dev.realmframework.calamities.TerminalInterception;
 import dev.realmframework.core.DragonAttackException;
 import dev.realmframework.core.Invocation;
 import dev.realmframework.fixtures.treasury.TreasuryFixtureGuild;

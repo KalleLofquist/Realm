@@ -1,6 +1,7 @@
 package dev.realmframework.core.calamity;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;

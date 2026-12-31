@@ -1,4 +1,4 @@
-package dev.realmframework.core.calamity;
+package dev.realmframework.calamities;
 
 /**
  * Child-process entry point for the cross-JVM determinism test. Prints the decision sequence as a

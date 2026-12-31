@@ -2,10 +2,10 @@ package dev.realmframework.core.http;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.realmframework.calamities.DragonAttack;
 import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmHandle;
-import dev.realmframework.core.calamity.DragonAttack;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.fixtures.edge.EdgeKingdom;
 import org.junit.jupiter.api.AfterEach;
