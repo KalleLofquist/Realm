@@ -26,6 +26,7 @@ public final class DiagnosticCodes {
     public static final String CAL_PROXY_FAILED = "REALM-CAL-003";
     public static final String CAL_DRAGON_ATTACK = "REALM-CAL-002";
     public static final String CAL_PEASANT_REBELLION = "REALM-CAL-004";
+    public static final String CAL_FAMINE = "REALM-CAL-005";
 
     public static final String HTTP_BAD_REQUEST = "REALM-HTTP-001";
     public static final String HTTP_NOT_FOUND = "REALM-HTTP-002";

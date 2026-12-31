@@ -12,8 +12,8 @@ constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JD
 
 **Status:** M0 "The Proclamation", M1 "The Founding", M2 "The Royal Court" and **M3 "The
 Guilds" are complete**. M4 "The Calamities" is under way: `realm-calamities` ships the
-calamity engine, severity settings, bounded ledger and the Dragon Attack, Plague and
-Peasant Rebellion calamities (Famine, Bandit Raid, Winter Is Coming and the King's Madness
+calamity engine, severity settings, bounded ledger and the Dragon Attack, Plague,
+Peasant Rebellion and Famine calamities (Bandit Raid, Winter Is Coming and the King's Madness
 arrive in later slices). The framework ships as `realm-core` (DI, config, scan,
 diagnostics, calamity contracts), `realm-calamities` (engine, ledger, calamity behaviours),
 `realm-court` (HTTP transport, routing, codec, error mapping), `realm-guilds` (Royal
@@ -112,10 +112,10 @@ Force a dragon (or banish it) with the probability property:
 $env:JAVA_TOOL_OPTIONS = "-Drealm.calamities.dragon-attack.probability=1.0"  # always strikes
 ```
 
-### The plague and the peasant rebellion
+### The plague, the peasant rebellion and the famine
 
 Each calamity runs as its own link in the fixed interception chain
-**Plague → Dragon Attack → Peasant Rebellion → the real Guild method**. A link only makes a
+**Famine → Plague → Dragon Attack → Peasant Rebellion → the real Guild method**. A link only makes a
 decision when its calamity is declared by the resolved `@UnderSiege` annotation (a method-level
 `@UnderSiege` replaces the class-level one for that method); otherwise it passes straight
 through without touching counters or the ledger. Every covered decision — hit or miss —
@@ -144,9 +144,42 @@ X-Realm-Calamity: PEASANT_REBELLION
 {"code":"REALM-CAL-004","message":"The peasants have risen against Peasant Decree Guild and cast the request into the mud."}
 ```
 
+**Famine** (`Calamity.FAMINE`) is bounded admission control and sits at the very front of the
+chain. Each proxied Guild instance owns a fair gate (no extra threads — a fair `ReentrantLock`
+and `Condition`) with a bounded number of concurrent slots
+(`realm.calamities.famine.capacity`), a bounded wait queue (`realm.calamities.famine.queue`) and
+a wait budget (`realm.calamities.famine.wait-millis`, measured in real elapsed time via
+`System.nanoTime`, not the realm clock). A covered call that finds a free slot is `ADMITTED`
+immediately; when every slot is busy it is `QUEUED` (if the queue has room and wait-millis is
+greater than `0`) and admitted when a slot frees within the wait; if the queue is full, the wait
+times out, wait-millis is `0` with no free slot, or the wait is interrupted, the call is `REFUSED`
+with `FamineException` (diagnostic `REALM-CAL-005`). An interrupted wait restores the interrupt
+flag and refuses. Every claimed slot is released in a `finally` block after the inner chain
+completes — whether the Guild method returns, throws, or an inner calamity strikes — and every
+queue entry is decremented on admission, timeout or interruption. Each covered Famine call
+records a ledger entry with probability `1.0`, roll `1.0`, the configured severity, outcome
+`ADMITTED`, `QUEUED` or `REFUSED`, and detail with capacity, active slots, queued callers and
+wait time.
+
+Severity shrinks the base capacity: severity `0.0` disables Famine entirely (no admission
+control, no call counters, no ledger entries); otherwise the effective capacity is
+`max(1, round(baseCapacity - severity * (baseCapacity - 1)))`. Severity `1.0` shrinks the base
+capacity to `1`; lower severity shrinks it less. Over HTTP a refusal answers `503` with
+`X-Realm-Calamity: FAMINE`:
+
+```
+HTTP/1.1 503 Service Unavailable
+X-Realm-Seed: 42
+X-Realm-Calamity: FAMINE
+
+{"code":"REALM-CAL-005","message":"The granaries of Famine Decree Guild are empty; the Guild can take no more petitioners."}
+```
+
 Because the dragon sits before the peasant rebellion in the chain, a dragon strike always wins
-if both calamities trigger on the same call. `realm.calamities.enabled=false` suppresses every
-calamity, including Plague and Peasant Rebellion.
+if both calamities trigger on the same call. Famine is outermost, so a refused call never reaches
+the inner links (no plague delay, dragon roll or peasant roll), and a slot is released even if an
+inner calamity throws. `realm.calamities.enabled=false` suppresses every calamity, including
+Famine, Plague and Peasant Rebellion.
 
 ## Configuration
 
@@ -161,10 +194,13 @@ calamity, including Plague and Peasant Rebellion.
 | `realm.calamities.plague.probability` | `0.05` | Per-call plague probability, `0.0`–`1.0`. |
 | `realm.calamities.plague.delay-millis` | `250` | Base plague delay in milliseconds, `>= 0`; scaled by plague severity and capped by `realm.calamities.max-delay-millis`. |
 | `realm.calamities.peasant-rebellion.probability` | `0.05` | Per-call peasant-rebellion probability, `0.0`–`1.0`. |
+| `realm.calamities.famine.capacity` | `4` | Base Famine concurrent capacity, `>= 1`; shrunk by `realm.calamities.famine.severity`. |
+| `realm.calamities.famine.queue` | `8` | Maximum number of callers waiting for a Famine slot, `>= 0` (`0` refuses immediately when all slots are busy). |
+| `realm.calamities.famine.wait-millis` | `1000` | Maximum real wait for a Famine slot in milliseconds, `>= 0` (`0` disables waiting). |
 | `realm.calamities.enabled` | `true` | Global calamity kill switch; `false` leaves besieged Guilds proxied but makes no calamity decisions. |
 | `realm.calamities.max-delay-millis` | `5000` | Upper bound for calamity delays, `>= 0`. |
 | `realm.calamities.ledger.capacity` | `10000` | Maximum calamity ledger entries retained before the oldest are dropped, `>= 1`. |
-| `realm.calamities.<calamity-kebab>.severity` | `1.0` | Per-calamity severity in `[0.0, 1.0]` (for example `realm.calamities.dragon-attack.severity`); scales the effective probability, and for Plague also the delay. |
+| `realm.calamities.<calamity-kebab>.severity` | `1.0` | Per-calamity severity in `[0.0, 1.0]` (for example `realm.calamities.dragon-attack.severity`); scales the effective probability, for Plague also the delay, and for Famine shrinks the effective capacity (`0.0` disables Famine). |
 | `Realm.builder().profiles(String...)` | `realm.profiles.active` property, else `REALM_PROFILES_ACTIVE` env, else none | Active profiles (comma-separated in property/env). Calling with no arguments selects no profiles and overrides the property/env. |
 | `-Drealm.profiles.active=dev,prod` | none | Comma-separated active profiles when the builder does not set any. |
 | `REALM_<UPPER_SNAKE>` env | none | Edict overrides at the highest precedence: strip `REALM_`, lowercase, replace `_` with `.` (`REALM_TREASURY_TAX_RATE` → `treasury.tax.rate`). `REALM_PROFILES_ACTIVE` is reserved. |
@@ -476,13 +512,16 @@ Rules of the road:
 - **Status codes:** `200`/`204` success, `400` malformed JSON or bad path/query parameter,
   `404` unknown path, `405` wrong method (with `Allow`), `413` request body over 1 MiB
   (`REALM-HTTP-007`), `500` unhandled exception, `503` + `X-Realm-Calamity` when a dragon
-  strikes (`DRAGON_ATTACK`) or the peasants rebel (`PEASANT_REBELLION`, `REALM-CAL-004`).
+  strikes (`DRAGON_ATTACK`, `REALM-CAL-002`), the peasants rebel (`PEASANT_REBELLION`,
+  `REALM-CAL-004`) or Famine refuses a call (`FAMINE`, `REALM-CAL-005`).
 - **Custom HTTP errors:** throw `HttpRoyalDispute(statusCode, code, message)` from a Guild
   method to signal a specific 4xx–5xx HTTP status. The body will be
   `{"code":"...","message":"..."}` with the given code and message. Calamities take
   precedence: if a dragon strikes on the same call the response is `503` +
-  `X-Realm-Calamity: DRAGON_ATTACK` regardless of any `HttpRoyalDispute`, and a peasant
-  rebellion maps to `503` + `X-Realm-Calamity: PEASANT_REBELLION` with `REALM-CAL-004`.
+  `X-Realm-Calamity: DRAGON_ATTACK` regardless of any `HttpRoyalDispute`, a peasant
+  rebellion maps to `503` + `X-Realm-Calamity: PEASANT_REBELLION` with `REALM-CAL-004`, and a
+  Famine refusal (which happens before the method runs) maps to `503` +
+  `X-Realm-Calamity: FAMINE` with `REALM-CAL-005`.
 - **Besieged Guilds:** an unannotated `private` helper method on a besieged Guild is allowed
   (it runs on the real target through the intercepted public entry point). `private @UnderSiege`,
   package-private/protected, and `public final` methods cannot be intercepted and yield `REALM-CAL-001`.
@@ -546,11 +585,12 @@ delivered by the Royal Advisor. Examples:
 | `REALM-CAL-002` | Dragon attack (HTTP 503 + `X-Realm-Calamity: DRAGON_ATTACK`) |
 | `REALM-CAL-003` | Unexpected proxy-generation failure — emitted as a warning, startup continues unwrapped |
 | `REALM-CAL-004` | Peasant rebellion (HTTP 503 + `X-Realm-Calamity: PEASANT_REBELLION`) |
+| `REALM-CAL-005` | Famine refusal — capacity and queue exhausted or wait timed out (HTTP 503 + `X-Realm-Calamity: FAMINE`) |
 | `REALM-CFG-001` / `002` | Invalid `@Kingdom` setup / invalid dragon probability property |
 | `REALM-CFG-003` | Invalid configuration source, profile or YAML (`realm.yml` / `realm-{profile}.yml`) |
 | `REALM-CFG-004` | Required edict key missing or blank |
 | `REALM-CFG-005` | Edict value has the wrong shape or cannot be converted to the requested type |
-| `REALM-CFG-006` | Invalid calamity setting (severity, plague/peasant probabilities, plague delay, ledger capacity, max delay or enabled flag) |
+| `REALM-CFG-006` | Invalid calamity setting (severity, plague/peasant probabilities, plague delay, famine capacity/queue/wait, ledger capacity, max delay or enabled flag) |
 | `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config (including a public `@RoyalDecree` on a prototype Guild), bind failure |
 | `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
 | `REALM-EVT-001` | Invalid `@OnProclamation` declaration or prototype listener |
@@ -631,7 +671,16 @@ The tests cover:
 - Peasant Rebellion realm integration: `PeasantRebellionException` with `REALM-CAL-004`, HTTP 503
   with `X-Realm-Calamity: PEASANT_REBELLION`, dragon precedence when both trigger, kill switch
   suppresses both calamities,
-- multi-calamity chain composition (Plague → Dragon Attack → Peasant Rebellion), method-level
+- Famine settings validation (`REALM-CFG-006`), severity capacity formula and severity 0 disable;
+  gate unit tests for immediate admission, bounded queue and queue-full refusal, timeout refusal,
+  interrupted wait restoring the flag and refusing without leaking queue entries or slots, slot
+  release on inner exception,
+- Famine realm integration: concurrency (capacity 1, queue 1) with `ADMITTED`/`QUEUED`/`REFUSED`
+  ledger outcomes, `FamineException` with `REALM-CAL-005` and HTTP 503 + `X-Realm-Calamity: FAMINE`
+  with JSON code and no stack trace, slot release on throwing Guild methods and inner dragon
+  strikes, global kill switch, severity shrink/disable, and Famine outermost in a multi-calamity
+  chain (a refused call never reaches the dragon),
+- multi-calamity chain composition (Famine → Plague → Dragon Attack → Peasant Rebellion), method-level
   `@UnderSiege` overriding class-level, and independent per-calamity call counters leaving dragon
   hit indices unchanged,
 - percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
@@ -663,7 +712,7 @@ AGENTS.md                      guide for agents working in this repo
 LICENSE                        Apache License 2.0
 CONTRIBUTING.md                how to build, test and contribute
 realm-core/                    DI · config · scan · diagnostics · calamity contracts
-realm-calamities/              calamity engine · ledger · dragon, plague, peasant rebellion
+realm-calamities/              calamity engine · ledger · dragon, plague, peasant rebellion, famine
 realm-guilds/                  Royal Archives · Town Crier · Royal Calendar
 realm-court/                   HTTP transport · routing · codec · error mapping
 realm-test/                    JUnit 5 harness (@RealmTest, MutableClock)
@@ -710,7 +759,8 @@ Key package in `realm-calamities`:
 
 ```
 dev.realmframework.calamities      CalamityEngine, CalamitySettings, BoundedCalamityLedger,
-                                  DragonAttack, Plague, PeasantRebellion, interceptors
+                                  DragonAttack, Plague, PeasantRebellion, Famine, FamineGate,
+                                  interceptors
 ```
 
 Key package in `realm-test`:

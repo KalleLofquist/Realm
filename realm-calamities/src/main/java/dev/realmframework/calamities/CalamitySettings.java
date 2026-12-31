@@ -27,6 +27,9 @@ public final class CalamitySettings {
     public static final String PLAGUE_PROBABILITY_PROPERTY = Plague.PROBABILITY_PROPERTY;
     public static final String PLAGUE_DELAY_MILLIS_PROPERTY = Plague.DELAY_MILLIS_PROPERTY;
     public static final String PEASANT_REBELLION_PROBABILITY_PROPERTY = PeasantRebellion.PROBABILITY_PROPERTY;
+    public static final String FAMINE_CAPACITY_PROPERTY = Famine.CAPACITY_PROPERTY;
+    public static final String FAMINE_QUEUE_PROPERTY = Famine.QUEUE_PROPERTY;
+    public static final String FAMINE_WAIT_MILLIS_PROPERTY = Famine.WAIT_MILLIS_PROPERTY;
     public static final String SEVERITY_SUFFIX = ".severity";
 
     public static final boolean DEFAULT_ENABLED = true;
@@ -36,6 +39,9 @@ public final class CalamitySettings {
     public static final double DEFAULT_PLAGUE_PROBABILITY = Plague.DEFAULT_PROBABILITY;
     public static final long DEFAULT_PLAGUE_DELAY_MILLIS = Plague.DEFAULT_DELAY_MILLIS;
     public static final double DEFAULT_PEASANT_REBELLION_PROBABILITY = PeasantRebellion.DEFAULT_PROBABILITY;
+    public static final int DEFAULT_FAMINE_CAPACITY = Famine.DEFAULT_CAPACITY;
+    public static final int DEFAULT_FAMINE_QUEUE = Famine.DEFAULT_QUEUE;
+    public static final long DEFAULT_FAMINE_WAIT_MILLIS = Famine.DEFAULT_WAIT_MILLIS;
 
     private final boolean enabled;
     private final long maxDelayMillis;
@@ -44,11 +50,15 @@ public final class CalamitySettings {
     private final double plagueProbability;
     private final long plagueDelayMillis;
     private final double peasantRebellionProbability;
+    private final int famineCapacity;
+    private final int famineQueue;
+    private final long famineWaitMillis;
     private final Map<Calamity, Double> severities;
 
     private CalamitySettings(boolean enabled, long maxDelayMillis, int ledgerCapacity,
                              double dragonProbability, double plagueProbability,
                              long plagueDelayMillis, double peasantRebellionProbability,
+                             int famineCapacity, int famineQueue, long famineWaitMillis,
                              Map<Calamity, Double> severities) {
         this.enabled = enabled;
         this.maxDelayMillis = maxDelayMillis;
@@ -57,6 +67,9 @@ public final class CalamitySettings {
         this.plagueProbability = plagueProbability;
         this.plagueDelayMillis = plagueDelayMillis;
         this.peasantRebellionProbability = peasantRebellionProbability;
+        this.famineCapacity = famineCapacity;
+        this.famineQueue = famineQueue;
+        this.famineWaitMillis = famineWaitMillis;
         this.severities = Collections.unmodifiableMap(severities);
     }
 
@@ -75,12 +88,17 @@ public final class CalamitySettings {
                 DEFAULT_PLAGUE_DELAY_MILLIS, 0L);
         double peasantRebellionProbability = resolveProbability(PEASANT_REBELLION_PROBABILITY_PROPERTY,
                 edicts, DEFAULT_PEASANT_REBELLION_PROBABILITY);
+        int famineCapacity = resolveInt(FAMINE_CAPACITY_PROPERTY, edicts, DEFAULT_FAMINE_CAPACITY, 1);
+        int famineQueue = resolveInt(FAMINE_QUEUE_PROPERTY, edicts, DEFAULT_FAMINE_QUEUE, 0);
+        long famineWaitMillis = resolveLong(FAMINE_WAIT_MILLIS_PROPERTY, edicts,
+                DEFAULT_FAMINE_WAIT_MILLIS, 0L);
         Map<Calamity, Double> resolvedSeverities = new EnumMap<>(Calamity.class);
         for (Calamity calamity : Calamity.values()) {
             resolvedSeverities.put(calamity, resolveSeverity(severityProperty(calamity), edicts));
         }
         return new CalamitySettings(enabled, maxDelayMillis, ledgerCapacity, dragonProbability,
-                plagueProbability, plagueDelayMillis, peasantRebellionProbability, resolvedSeverities);
+                plagueProbability, plagueDelayMillis, peasantRebellionProbability,
+                famineCapacity, famineQueue, famineWaitMillis, resolvedSeverities);
     }
 
     /** The property/edict key for a calamity's severity, for example {@code realm.calamities.plague.severity}. */
@@ -119,6 +137,32 @@ public final class CalamitySettings {
     /** Per-call peasant-rebellion probability before severity scaling, in {@code [0.0, 1.0]}. */
     public double peasantRebellionProbability() {
         return peasantRebellionProbability;
+    }
+
+    /** Base concurrent capacity of Famine before severity scaling, at least 1. */
+    public int famineCapacity() {
+        return famineCapacity;
+    }
+
+    /**
+     * Maximum number of callers waiting for a Famine slot before further callers are refused.
+     * Zero means no queue: a call arriving while all slots are busy is refused immediately.
+     */
+    public int famineQueue() {
+        return famineQueue;
+    }
+
+    /** Maximum time in milliseconds a caller waits for a Famine slot before being refused. */
+    public long famineWaitMillis() {
+        return famineWaitMillis;
+    }
+
+    /**
+     * Effective Famine capacity after severity scaling, or {@code 0} when severity {@code 0.0}
+     * disables Famine entirely. See {@link Famine#effectiveCapacity(int, double)}.
+     */
+    public int effectiveFamineCapacity() {
+        return Famine.effectiveCapacity(famineCapacity, severity(Calamity.FAMINE));
     }
 
     /** The severity configured for the given calamity, in {@code [0.0, 1.0]}. */

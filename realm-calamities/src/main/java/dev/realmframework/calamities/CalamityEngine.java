@@ -15,9 +15,9 @@ import java.util.Objects;
  * owns the bounded calamity ledger, and builds the per-bean interception chain.
  *
  * <p>The chain is composed in a fixed deterministic order:
- * Plague &rarr; Dragon Attack &rarr; Peasant Rebellion &rarr; terminal invocation. Each link
- * checks the resolved {@code @UnderSiege} declaration for the called method, keeps independent
- * per-calamity call counters and records every covered decision in the ledger. When
+ * Famine &rarr; Plague &rarr; Dragon Attack &rarr; Peasant Rebellion &rarr; terminal invocation.
+ * Each link checks the resolved {@code @UnderSiege} declaration for the called method, keeps
+ * independent per-calamity call counters and records every covered decision in the ledger. When
  * {@code realm.calamities.enabled} is {@code false} the engine builds a terminal-only chain:
  * besieged Guilds are still proxied, but no calamity decision is made and no ledger entry is
  * recorded.
@@ -72,8 +72,9 @@ public final class CalamityEngine implements InterceptionFactory {
         CalamityCallCounters counters = new CalamityCallCounters();
         Interception chain = TerminalInterception.INSTANCE;
 
-        // Fixed chain order: Plague -> Dragon Attack -> Peasant Rebellion -> Terminal.
-        // Build from the end so each link's `next` is the following link.
+        // Fixed chain order: Famine -> Plague -> Dragon Attack -> Peasant Rebellion -> Terminal.
+        // Build from the end so each link's `next` is the following link, and per-instance state
+        // (the Famine gate and shared call counters) belongs to this chain.
         double peasantBase = settings.peasantRebellionProbability();
         double peasantSeverity = settings.severity(Calamity.PEASANT_REBELLION);
         chain = new PeasantRebellionInterceptor(
@@ -111,6 +112,19 @@ public final class CalamityEngine implements InterceptionFactory {
                 clampProbability(plagueBase * plagueSeverity),
                 settings.plagueDelayMillis(),
                 settings.maxDelayMillis(),
+                beanClass,
+                guildDisplayName,
+                counters,
+                chain,
+                ledger,
+                clock);
+
+        chain = new FamineInterceptor(
+                seed,
+                settings.famineCapacity(),
+                settings.severity(Calamity.FAMINE),
+                settings.famineQueue(),
+                settings.famineWaitMillis(),
                 beanClass,
                 guildDisplayName,
                 counters,

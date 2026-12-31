@@ -172,8 +172,8 @@ In progress:
 - `realm-calamities` module with the calamity engine, boot-time settings resolution
   (`REALM-CFG-006`, dragon probability property keeps `REALM-CFG-002`), global kill switch,
   severity scaling and the bounded thread-safe ledger (`RealmHandle.ledger()`).
-- Fixed interception chain (Plague → Dragon Attack → Peasant Rebellion → terminal), per-calamity
-  independent call counters keyed by `(calamity, method signature)`, and method-level
+- Fixed interception chain (Famine → Plague → Dragon Attack → Peasant Rebellion → terminal),
+  per-calamity independent call counters keyed by `(calamity, method signature)`, and method-level
   `@UnderSiege` overriding class-level.
 - Dragon Attack (deterministic rolls, HTTP 503 + `X-Realm-Calamity: DRAGON_ATTACK`, `REALM-CAL-002`,
   precedence over `HttpRoyalDispute`).
@@ -181,7 +181,11 @@ In progress:
   ledger `DELAYED`/`NOT_TRIGGERED`).
 - Peasant Rebellion (seeded probability roll, `PeasantRebellionException` with `REALM-CAL-004`,
   HTTP 503 + `X-Realm-Calamity: PEASANT_REBELLION`, dragon precedence preserved).
-- Remaining: Famine, Bandit Raid, Winter Is Coming and the King's Madness.
+- Famine (bounded admission control per proxied instance with a fair lock/condition wait queue,
+  severity-shrunk capacity `max(1, round(baseCapacity - severity * (baseCapacity - 1)))`, severity
+  `0.0` disables Famine, slot release on inner failure, ledger `ADMITTED`/`QUEUED`/`REFUSED`,
+  `FamineException` with `REALM-CAL-005`, HTTP 503 + `X-Realm-Calamity: FAMINE`).
+- Remaining: Bandit Raid, Winter Is Coming and the King's Madness.
 
 ### M5 — The Royal Guard
 Request validation, health, metrics, filters — and, after 0.1.0, authentication and

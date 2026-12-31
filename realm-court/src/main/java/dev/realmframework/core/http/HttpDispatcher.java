@@ -3,6 +3,7 @@ package dev.realmframework.core.http;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.realmframework.core.DragonAttackException;
+import dev.realmframework.core.FamineException;
 import dev.realmframework.core.HttpRoyalDispute;
 import dev.realmframework.core.PeasantRebellionException;
 import dev.realmframework.core.RealmDispute;
@@ -179,6 +180,12 @@ public final class HttpDispatcher implements HttpRequestHandler {
         if (rebellion != null) {
             headers.put(CALAMITY_HEADER, "PEASANT_REBELLION");
             RealmDiagnostic diagnostic = rebellion.diagnostic();
+            return error(503, diagnostic.code(), diagnostic.medieval(), headers);
+        }
+        FamineException famine = findCause(cause, FamineException.class);
+        if (famine != null) {
+            headers.put(CALAMITY_HEADER, "FAMINE");
+            RealmDiagnostic diagnostic = famine.diagnostic();
             return error(503, diagnostic.code(), diagnostic.medieval(), headers);
         }
         HttpRoyalDispute httpDispute = findCause(cause, HttpRoyalDispute.class);
