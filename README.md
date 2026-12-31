@@ -11,10 +11,9 @@ constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JD
 `HttpServer` on virtual threads, Jackson and SnakeYAML.
 
 **Status:** M0 "The Proclamation", M1 "The Founding", M2 "The Royal Court" and **M3 "The
-Guilds" are complete**. M4 "The Calamities" is under way: `realm-calamities` ships the
-calamity engine, severity settings, bounded ledger and the Dragon Attack, Plague,
-Peasant Rebellion, Famine and Bandit Raid calamities (Winter Is Coming and the King's
-Madness arrive in later slices). The framework ships as `realm-core` (DI, config, scan,
+Guilds" are complete**. **M4 "The Calamities" is complete**: `realm-calamities` ships the
+calamity engine, severity settings, bounded ledger and all seven calamities: Dragon Attack,
+Plague, Peasant Rebellion, Famine, Bandit Raid, Winter Is Coming and the King's Madness. The framework ships as `realm-core` (DI, config, scan,
 diagnostics, calamity contracts), `realm-calamities` (engine, ledger, calamity behaviours),
 `realm-court` (HTTP transport, routing, codec, error mapping), `realm-guilds` (Royal
 Archives, Town Crier, Royal Calendar) and `realm-test` (JUnit 5 harness). M3 added
@@ -230,7 +229,7 @@ always cleared in a `finally` block, so direct calls to the dependency succeed a
 call never leaks to later calls. A dependency Guild targeted by a bandit edge is proxied even
 when it has no `@UnderSiege`; an unproxyable dependency emits `REALM-CAL-001` and the edge cut
 is still recorded but cannot fail the call. The fixed chain is **Bandit incoming guard (edge
-targets only) → Winter Is Coming → Famine → Plague → Dragon Attack → Peasant Rebellion → Bandit outgoing
+targets only) → King's Madness (declaring Guilds only) → Winter Is Coming → Famine → Plague → Dragon Attack → Peasant Rebellion → Bandit outgoing
 (consumers only) → the real Guild method**. Over HTTP a cut edge answers `503` with
 `X-Realm-Calamity: BANDIT_RAID`:
 
@@ -240,6 +239,30 @@ X-Realm-Seed: 42
 X-Realm-Calamity: BANDIT_RAID
 
 {"code":"REALM-CAL-006","message":"Bandits have cut the road between Bandit Consumer Guild and Bandit Dependency Guild; the request could not pass."}
+```
+
+**King's Madness** (`Calamity.KINGS_MADNESS`) is a seeded meta-calamity. On each covered
+call it rolls against `realm.calamities.kings-madness.probability × severity` (default
+`1.0`); on a hit it deterministically selects one of the other six calamities (all of
+`DRAGON_ATTACK`, `PLAGUE`, `PEASANT_REBELLION`, `FAMINE`, `BANDIT_RAID`,
+`WINTER_IS_COMING`, sorted by name, index = `roll mod 6`) and delegates to that
+calamity's own interceptor with a Terminal continuation. The selected calamity then makes
+its own decision using its own probability and settings, records its own ledger entry and
+throws its own exception if it fires. King's Madness itself records `SELECTED` when it
+triggers or `NOT_TRIGGERED` when the probability roll misses; both entries appear in the
+ledger. When `BANDIT_RAID` is selected on a Guild with no dependency edges it records
+`NOT_TRIGGERED` (nothing to cut) and the call proceeds. The selection function is a pure
+deterministic FNV+SplitMix64 roll using the constant prefix `KINGS_MADNESS_SELECT` so it
+is independent of each calamity's own trigger rolls. King's Madness inserts itself in the
+chain **after the Bandit incoming edge guard and before Winter Is Coming**; when it misses
+the full normal chain runs.
+
+```java
+@Guild
+@UnderSiege(calamities = {Calamity.KINGS_MADNESS, Calamity.DRAGON_ATTACK, Calamity.PLAGUE})
+public class MadGuild {
+    public String work(String value) { return "work:" + value; }
+}
 ```
 
 ## Configuration
@@ -259,6 +282,7 @@ X-Realm-Calamity: BANDIT_RAID
 | `realm.calamities.famine.queue` | `8` | Maximum number of callers waiting for a Famine slot, `>= 0` (`0` refuses immediately when all slots are busy). |
 | `realm.calamities.famine.wait-millis` | `1000` | Maximum real wait for a Famine slot in milliseconds, `>= 0` (`0` disables waiting). |
 | `realm.calamities.bandit-raid.probability` | `0.05` | Per-call bandit-raid probability, `0.0`–`1.0`; scaled by `realm.calamities.bandit-raid.severity`. |
+| `realm.calamities.kings-madness.probability` | `1.0` | Per-call King's Madness probability, `0.0`–`1.0`; scaled by `realm.calamities.kings-madness.severity`. When `0.0` madness is never triggered. |
 | `realm.calamities.winter-is-coming.ramp-millis` | `60000` | Ramp duration in milliseconds; the winter effect reaches full severity at this age of the realm. Must be `> 0`. |
 | `realm.calamities.winter-is-coming.delay-millis` | `250` | Base delay per covered call at full winter severity (before ramp and max-delay-millis cap), `>= 0`. |
 | `realm.calamities.enabled` | `true` | Global calamity kill switch; `false` leaves besieged Guilds proxied but makes no calamity decisions. |

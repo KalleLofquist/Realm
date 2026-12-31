@@ -33,6 +33,7 @@ public final class CalamitySettings {
     public static final String BANDIT_RAID_PROBABILITY_PROPERTY = BanditRaid.PROBABILITY_PROPERTY;
     public static final String WINTER_RAMP_MILLIS_PROPERTY = "realm.calamities.winter-is-coming.ramp-millis";
     public static final String WINTER_DELAY_MILLIS_PROPERTY = "realm.calamities.winter-is-coming.delay-millis";
+    public static final String KINGS_MADNESS_PROBABILITY_PROPERTY = KingsMadness.PROBABILITY_PROPERTY;
     public static final String SEVERITY_SUFFIX = ".severity";
 
     public static final boolean DEFAULT_ENABLED = true;
@@ -48,6 +49,7 @@ public final class CalamitySettings {
     public static final double DEFAULT_BANDIT_RAID_PROBABILITY = BanditRaid.DEFAULT_PROBABILITY;
     public static final long DEFAULT_WINTER_RAMP_MILLIS = 60_000L;
     public static final long DEFAULT_WINTER_DELAY_MILLIS = 250L;
+    public static final double DEFAULT_KINGS_MADNESS_PROBABILITY = KingsMadness.DEFAULT_PROBABILITY;
 
     private final boolean enabled;
     private final long maxDelayMillis;
@@ -62,6 +64,7 @@ public final class CalamitySettings {
     private final double banditRaidProbability;
     private final long winterRampMillis;
     private final long winterDelayMillis;
+    private final double kingsMadnessProbability;
     private final Map<Calamity, Double> severities;
 
     private CalamitySettings(boolean enabled, long maxDelayMillis, int ledgerCapacity,
@@ -69,6 +72,7 @@ public final class CalamitySettings {
                              long plagueDelayMillis, double peasantRebellionProbability,
                              int famineCapacity, int famineQueue, long famineWaitMillis,
                              double banditRaidProbability, long winterRampMillis, long winterDelayMillis,
+                             double kingsMadnessProbability,
                              Map<Calamity, Double> severities) {
         this.enabled = enabled;
         this.maxDelayMillis = maxDelayMillis;
@@ -83,6 +87,7 @@ public final class CalamitySettings {
         this.banditRaidProbability = banditRaidProbability;
         this.winterRampMillis = winterRampMillis;
         this.winterDelayMillis = winterDelayMillis;
+        this.kingsMadnessProbability = kingsMadnessProbability;
         this.severities = Collections.unmodifiableMap(severities);
     }
 
@@ -111,6 +116,8 @@ public final class CalamitySettings {
                 DEFAULT_WINTER_RAMP_MILLIS, 1L);
         long winterDelayMillis = resolveLong(WINTER_DELAY_MILLIS_PROPERTY, edicts,
                 DEFAULT_WINTER_DELAY_MILLIS, 0L);
+        double kingsMadnessProbability = resolveProbability(KINGS_MADNESS_PROBABILITY_PROPERTY,
+                edicts, DEFAULT_KINGS_MADNESS_PROBABILITY);
         Map<Calamity, Double> resolvedSeverities = new EnumMap<>(Calamity.class);
         for (Calamity calamity : Calamity.values()) {
             resolvedSeverities.put(calamity, resolveSeverity(severityProperty(calamity), edicts));
@@ -118,7 +125,7 @@ public final class CalamitySettings {
         return new CalamitySettings(enabled, maxDelayMillis, ledgerCapacity, dragonProbability,
                 plagueProbability, plagueDelayMillis, peasantRebellionProbability,
                 famineCapacity, famineQueue, famineWaitMillis, banditRaidProbability,
-                winterRampMillis, winterDelayMillis, resolvedSeverities);
+                winterRampMillis, winterDelayMillis, kingsMadnessProbability, resolvedSeverities);
     }
 
     /** The property/edict key for a calamity's severity, for example {@code realm.calamities.plague.severity}. */
@@ -190,6 +197,11 @@ public final class CalamitySettings {
     /** Base delay in milliseconds added per covered call at full winter severity (before ramp scaling). */
     public long winterDelayMillis() {
         return winterDelayMillis;
+    }
+
+    /** Per-call King's Madness probability before severity scaling, in {@code [0.0, 1.0]}. */
+    public double kingsMadnessProbability() {
+        return kingsMadnessProbability;
     }
 
     /**

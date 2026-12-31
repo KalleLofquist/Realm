@@ -22,7 +22,8 @@ import java.util.TreeSet;
  * owns the bounded calamity ledger, and builds the per-bean interception chain.
  *
  * <p>The chain is composed in a fixed deterministic order: Bandit incoming edge guard (only for
- * dependency Guilds targeted by a bandit edge) &rarr; Winter Is Coming &rarr; Famine &rarr;
+ * dependency Guilds targeted by a bandit edge) &rarr; King's Madness (only for Guilds declaring
+ * {@code KINGS_MADNESS}) &rarr; Winter Is Coming &rarr; Famine &rarr;
  * Plague &rarr; Dragon Attack &rarr; Peasant Rebellion &rarr; Bandit outgoing (only for Guilds
  * declaring {@code BANDIT_RAID}) &rarr; terminal invocation.
  * Each rolling link checks the resolved {@code @UnderSiege} declaration for the called method,
@@ -120,8 +121,8 @@ public final class CalamityEngine implements InterceptionFactory {
         CalamityCallCounters counters = new CalamityCallCounters();
         Interception chain = TerminalInterception.INSTANCE;
 
-        // Fixed chain order: [Bandit incoming guard] -> Winter -> Famine -> Plague -> Dragon Attack ->
-        // Peasant Rebellion -> [Bandit outgoing] -> Terminal.
+        // Fixed chain order: [Bandit incoming guard] -> King's Madness -> Winter -> Famine ->
+        // Plague -> Dragon Attack -> Peasant Rebellion -> [Bandit outgoing] -> Terminal.
         // Build from the end so each link's `next` is the following link, and per-instance state
         // (the Famine gate and shared call counters) belongs to this chain.
         double banditBase = settings.banditRaidProbability();
@@ -187,10 +188,11 @@ public final class CalamityEngine implements InterceptionFactory {
                 ledger,
                 clock);
 
-        chain = new FamineInterceptor(
+        double famineSeverity = settings.severity(Calamity.FAMINE);
+        FamineInterceptor famineInterceptor = new FamineInterceptor(
                 seed,
                 settings.famineCapacity(),
-                settings.severity(Calamity.FAMINE),
+                famineSeverity,
                 settings.famineQueue(),
                 settings.famineWaitMillis(),
                 beanClass,
@@ -199,6 +201,7 @@ public final class CalamityEngine implements InterceptionFactory {
                 chain,
                 ledger,
                 clock);
+        chain = famineInterceptor;
 
         double winterSeverity = settings.severity(Calamity.WINTER_IS_COMING);
         chain = new WinterInterceptor(
@@ -214,6 +217,57 @@ public final class CalamityEngine implements InterceptionFactory {
                 chain,
                 ledger,
                 clock);
+
+        // Build King's Madness delegate map: one terminal-linked interceptor per selectable calamity.
+        double madnessBase = settings.kingsMadnessProbability();
+        double madnessSeverity = settings.severity(Calamity.KINGS_MADNESS);
+        double madnessEffective = clampProbability(madnessBase * madnessSeverity);
+        if (UnderSiegeInspector.declares(beanClass, Calamity.KINGS_MADNESS)) {
+            java.util.EnumMap<Calamity, Interception> delegates =
+                    new java.util.EnumMap<>(Calamity.class);
+
+            // BANDIT_RAID delegate: same as normal BanditOutgoing → Terminal
+            Set<Class<?>> banditDeps = dependencyGraph.getOrDefault(beanClass, Set.of());
+            delegates.put(Calamity.BANDIT_RAID, new BanditOutgoingInterceptor(
+                    seed, banditBase, banditSeverity, banditEffective,
+                    beanClass, guildDisplayName, banditDeps, counters,
+                    TerminalInterception.INSTANCE, ledger, clock));
+
+            // PEASANT_REBELLION delegate → Terminal
+            delegates.put(Calamity.PEASANT_REBELLION, new PeasantRebellionInterceptor(
+                    seed, peasantBase, peasantSeverity, clampProbability(peasantBase * peasantSeverity),
+                    beanClass, guildDisplayName, counters,
+                    TerminalInterception.INSTANCE, ledger, clock));
+
+            // DRAGON_ATTACK delegate → Terminal
+            delegates.put(Calamity.DRAGON_ATTACK, new DragonAttackInterceptor(
+                    seed, dragonBase, dragonSeverity, clampProbability(dragonBase * dragonSeverity),
+                    beanClass, guildDisplayName, counters,
+                    TerminalInterception.INSTANCE, ledger, clock));
+
+            // PLAGUE delegate → Terminal
+            delegates.put(Calamity.PLAGUE, new PlagueInterceptor(
+                    seed, plagueBase, plagueSeverity, clampProbability(plagueBase * plagueSeverity),
+                    settings.plagueDelayMillis(), settings.maxDelayMillis(),
+                    beanClass, guildDisplayName, counters,
+                    TerminalInterception.INSTANCE, ledger, clock));
+
+            // FAMINE delegate: reuse the same FamineGate so per-bean slot counting is shared
+            delegates.put(Calamity.FAMINE, new FamineInterceptor(
+                    seed, settings.famineCapacity(), famineSeverity, settings.famineWaitMillis(),
+                    beanClass, guildDisplayName, counters,
+                    TerminalInterception.INSTANCE, ledger, clock, famineInterceptor.gate()));
+
+            // WINTER_IS_COMING delegate → Terminal
+            delegates.put(Calamity.WINTER_IS_COMING, new WinterInterceptor(
+                    seed, winterSeverity, settings.winterRampMillis(), settings.winterDelayMillis(),
+                    settings.maxDelayMillis(), bootInstant, beanClass, guildDisplayName, counters,
+                    TerminalInterception.INSTANCE, ledger, clock));
+
+            chain = new KingsMadnessInterceptor(
+                    seed, madnessBase, madnessSeverity, madnessEffective,
+                    beanClass, guildDisplayName, counters, chain, ledger, clock, delegates);
+        }
 
         if (banditEdgeDependencyTargets.contains(beanClass)) {
             chain = new BanditIncomingEdgeGuard(

@@ -55,7 +55,7 @@ something you design with rather than fear.
 
 ## The road
 
-Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete. M3 — The Guilds is complete. M4 — The Calamities is in progress.**
+Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete. M3 — The Guilds is complete. M4 — The Calamities is complete.**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -194,7 +194,15 @@ In progress:
   thread-local WinterContext scales downstream Dragon/Plague/Peasant/Bandit probabilities/delays,
   `RAMPED` ledger entry every covered call, cross-guild context isolation, `ramp-millis`/`delay-millis`
   settings with `REALM-CFG-006` validation, no exception/HTTP mapping).
-- Remaining: King's Madness.
+- King's Madness (seeded meta-calamity: rolls against `probability × severity` per covered call;
+  on a hit deterministically selects one of the other six calamities using `KINGS_MADNESS_SELECT`
+  key and delegates to that calamity's terminal-linked interceptor; records `SELECTED` + downstream
+  calamity entry in ledger; `NOT_TRIGGERED` on a miss; BANDIT_RAID with no edges records
+  `NOT_TRIGGERED`; inserted after Bandit incoming guard and before Winter in the chain;
+  `realm.calamities.kings-madness.probability` default `1.0` with `REALM-CFG-006` validation;
+  global kill switch suppresses it).
+
+**M4 — The Calamities is complete.**
 
 ### M5 — The Royal Guard
 Request validation, health, metrics, filters — and, after 0.1.0, authentication and

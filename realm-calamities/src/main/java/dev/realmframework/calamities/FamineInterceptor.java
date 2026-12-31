@@ -54,6 +54,32 @@ final class FamineInterceptor implements Interception {
         this.gate = effectiveCapacity > 0 ? new FamineGate(effectiveCapacity, queueCapacity) : null;
     }
 
+    /**
+     * Constructor for King's Madness delegation: reuses an existing {@link FamineGate} from the
+     * primary FamineInterceptor so the per-bean slot counting is shared.
+     */
+    FamineInterceptor(long seed, int baseCapacity, double severity, long waitMillis,
+                      Class<?> beanClass, String guildDisplayName, CalamityCallCounters counters,
+                      Interception next, BoundedCalamityLedger ledger, Clock clock,
+                      FamineGate sharedGate) {
+        this.seed = seed;
+        this.baseCapacity = baseCapacity;
+        this.severity = severity;
+        this.waitMillis = waitMillis;
+        this.beanClass = Objects.requireNonNull(beanClass, "beanClass");
+        this.guildDisplayName = Objects.requireNonNull(guildDisplayName, "guildDisplayName");
+        this.counters = Objects.requireNonNull(counters, "counters");
+        this.next = Objects.requireNonNull(next, "next");
+        this.ledger = Objects.requireNonNull(ledger, "ledger");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.gate = sharedGate;
+    }
+
+    /** Returns the shared {@link FamineGate} for this interceptor, or {@code null} if Famine is disabled. */
+    FamineGate gate() {
+        return gate;
+    }
+
     @Override
     public Object invoke(Invocation invocation) throws Throwable {
         Method method = invocation.method();
