@@ -38,6 +38,16 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
+    void realmCalamitiesMustNotDependOnRealmGuard() {
+        ArchRule rule = noClasses()
+                .that().resideInAPackage("dev.realmframework.calamities..")
+                .should().dependOnClassesThat()
+                .resideInAPackage("dev.realmframework.guard..")
+                .allowEmptyShould(true);
+        rule.check(CALAMITIES_CLASSES);
+    }
+
+    @Test
     void realmCalamitiesMustNotDependOnRealmTest() {
         ArchRule rule = noClasses()
                 .that().resideInAPackage("dev.realmframework.calamities..")
