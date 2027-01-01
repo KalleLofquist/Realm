@@ -308,6 +308,140 @@ class GuardRegistryTest {
         assertEquals("Too late, the guard disputes the decree.", dispute.getMessage());
     }
 
+    @Guild
+    public static class ExplodingAfterProceedGuardGuild {
+
+        @RoyalGuard
+        void guard(GuardContext context) {
+            context.proceed();
+            throw new IllegalStateException("guard-exploded-secret");
+        }
+    }
+
+    @Guild
+    public static class DisputingAfterProceedGuardGuild {
+
+        @RoyalGuard
+        void guard(GuardContext context) {
+            context.proceed();
+            throw new RealmDispute(new RealmDiagnostic(
+                    DiagnosticCodes.GUARD_INVALID,
+                    Severity.ERROR,
+                    "Guard dispute after proceed: guard-raise-secret.",
+                    "The guard raised a dispute of its own.",
+                    "Handle the dispute."));
+        }
+    }
+
+    @Guild
+    public static class ErrorAfterProceedGuardGuild {
+
+        @RoyalGuard
+        void guard(GuardContext context) {
+            context.proceed();
+            throw new AssertionError("guard-error-secret");
+        }
+    }
+
+    @Test
+    void unexpectedGuardExceptionAfterProceedDoesNotMaskACalamityResponse() {
+        GuardRegistry registry = registry(ExplodingAfterProceedGuardGuild.class);
+        List<RealmDiagnostic> suppressed = new ArrayList<>();
+
+        GuardResponse response = registry.execute(request(), GuardRegistryTest::calamityResponse,
+                suppressed::add);
+
+        assertCalamityWins(response);
+        assertEquals(1, suppressed.size(), "the guard failure must still be reported");
+        RealmDiagnostic diagnostic = suppressed.get(0);
+        assertEquals("REALM-HTTP-004", diagnostic.code());
+        assertTrue(diagnostic.technical().contains("ExplodingAfterProceedGuardGuild"),
+                diagnostic.technical());
+        assertTrue(diagnostic.technical().contains("guard-exploded-secret"), diagnostic.technical());
+        assertFalse(diagnostic.medieval().contains("guard-exploded-secret"),
+                "the medieval rendering must not leak the exception message");
+    }
+
+    @Test
+    void guardRealmDisputeAfterProceedDoesNotMaskACalamityResponse() {
+        GuardRegistry registry = registry(DisputingAfterProceedGuardGuild.class);
+        List<RealmDiagnostic> suppressed = new ArrayList<>();
+
+        GuardResponse response = registry.execute(request(), GuardRegistryTest::calamityResponse,
+                suppressed::add);
+
+        assertCalamityWins(response);
+        assertEquals(1, suppressed.size());
+        RealmDiagnostic diagnostic = suppressed.get(0);
+        assertEquals(DiagnosticCodes.GUARD_INVALID, diagnostic.code());
+        assertTrue(diagnostic.technical().contains("guard-raise-secret"), diagnostic.technical());
+    }
+
+    @Test
+    void errorThrownByAGuardAfterProceedDoesNotMaskACalamityResponse() {
+        GuardRegistry registry = registry(ErrorAfterProceedGuardGuild.class);
+        List<RealmDiagnostic> suppressed = new ArrayList<>();
+
+        GuardResponse response = registry.execute(request(), GuardRegistryTest::calamityResponse,
+                suppressed::add);
+
+        assertCalamityWins(response);
+        assertEquals(1, suppressed.size());
+        RealmDiagnostic diagnostic = suppressed.get(0);
+        assertEquals("REALM-HTTP-004", diagnostic.code());
+        assertTrue(diagnostic.technical().contains("guard-error-secret"), diagnostic.technical());
+    }
+
+    @Test
+    void calamityResponseWinsOverAGuardFailureWithoutAnyFailureSink() {
+        GuardRegistry registry = registry(ExplodingAfterProceedGuardGuild.class);
+
+        GuardResponse response = registry.execute(request(), GuardRegistryTest::calamityResponse);
+
+        assertCalamityWins(response);
+    }
+
+    @Test
+    void unexpectedGuardExceptionAfterProceedStillFailsWithoutACalamityResponse() {
+        GuardRegistry registry = registry(ExplodingAfterProceedGuardGuild.class);
+        List<RealmDiagnostic> suppressed = new ArrayList<>();
+
+        RealmDispute dispute = assertThrows(RealmDispute.class,
+                () -> registry.execute(request(),
+                        () -> new GuardResponse(200, Map.of("Content-Type", "application/json"),
+                                "{}".getBytes(StandardCharsets.UTF_8)),
+                        suppressed::add));
+
+        assertEquals("REALM-HTTP-004", dispute.diagnostic().code());
+        assertTrue(dispute.diagnostic().technical().contains("guard-exploded-secret"),
+                dispute.diagnostic().technical());
+        assertTrue(suppressed.isEmpty(), "nothing is suppressed when no calamity response exists");
+    }
+
+    @Test
+    void errorThrownByAGuardWithoutACalamityResponseStillPropagates() {
+        GuardRegistry registry = registry(ErrorAfterProceedGuardGuild.class);
+
+        AssertionError error = assertThrows(AssertionError.class,
+                () -> registry.execute(request(),
+                        () -> new GuardResponse(200, Map.of(), new byte[0])));
+
+        assertEquals("guard-error-secret", error.getMessage());
+    }
+
+    private static GuardResponse calamityResponse() {
+        return new GuardResponse(503,
+                Map.of("X-Realm-Calamity", "DRAGON_ATTACK", "Content-Type", "application/json"),
+                "{\"code\":\"REALM-CAL-002\",\"message\":\"A dragon has descended.\"}"
+                        .getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void assertCalamityWins(GuardResponse response) {
+        assertEquals(503, response.status());
+        assertEquals("DRAGON_ATTACK", response.header("X-Realm-Calamity"));
+        assertTrue(new String(response.body(), StandardCharsets.UTF_8).contains("REALM-CAL-002"));
+    }
+
     // --- Empty registry and request metadata ---
 
     @Guild

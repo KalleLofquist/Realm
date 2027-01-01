@@ -13,6 +13,7 @@ import dev.realmframework.core.diagnostics.Severity;
 import dev.realmframework.fixtures.m5guard.badsignature.GuardBadSignatureKingdom;
 import dev.realmframework.fixtures.m5guard.besiegedguard.GuardBesiegedKingdom;
 import dev.realmframework.fixtures.m5guard.calamity.GuardCalamityKingdom;
+import dev.realmframework.fixtures.m5guard.calamityguardfailure.GuardFailureCalamityKingdom;
 import dev.realmframework.fixtures.m5guard.misconfigured.GuardMisconfiguredKingdom;
 import dev.realmframework.fixtures.m5guard.ordering.GuardOrderDecreeGuild;
 import dev.realmframework.fixtures.m5guard.ordering.GuardOrderKingdom;
@@ -45,9 +46,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * ordering around a route, response decoration that keeps {@code X-Realm-Seed}, short-circuits via
  * {@code HttpRoyalDispute}/{@code GuardContext.abort}, guard misconfiguration and unexpected
  * failures mapped to 500 {@code REALM-HTTP-004} without leaking internals, calamity precedence over
- * a guard dispute thrown after {@code proceed()}, guards running on the real instance of a besieged
- * Guild, bypassed 404/405/413 paths, validation downstream of guards, and boot failures with
- * {@code REALM-GUARD-001}.
+ * guard disputes and over any guard failure thrown after {@code proceed()}, guards running on the
+ * real instance of a besieged Guild, bypassed 404/405/413 paths, validation downstream of guards,
+ * and boot failures with {@code REALM-GUARD-001}.
  */
 class GuardIntegrationTest {
 
@@ -262,6 +263,74 @@ class GuardIntegrationTest {
     }
 
     @Test
+    void calamityResponseWinsOverGuardFailuresThrownAfterProceed() throws Exception {
+        System.setProperty(DragonAttack.PROBABILITY_PROPERTY, "1.0");
+        try (RealmHandle handle = boot(GuardFailureCalamityKingdom.class)) {
+            int port = handle.port();
+
+            // Unexpected RuntimeException, guard RealmDispute and Error: none may mask the strike.
+            for (String mode : List.of("runtime", "dispute", "error")) {
+                HttpResponse<String> response = get(port, "/calamity-failure/attack",
+                        Map.of("X-Guard-Failure", mode));
+
+                assertEquals(503, response.statusCode(), mode + " -> " + response.body());
+                assertEquals("DRAGON_ATTACK",
+                        response.headers().firstValue("X-Realm-Calamity").orElse(null),
+                        "the dragon strike must not be masked by a guard failure (" + mode + ")");
+                assertEquals(SEED, response.headers().firstValue("X-Realm-Seed").orElse(null),
+                        "the calamity response must keep X-Realm-Seed (" + mode + ")");
+                assertTrue(response.headers().firstValue("Content-Type").orElse("")
+                        .startsWith("application/json"));
+                JsonNode error = mapper.readTree(response.body());
+                assertEquals(DiagnosticCodes.CAL_DRAGON_ATTACK, error.get("code").asText(), mode);
+                assertEquals("REALM-CAL-002", error.get("code").asText(), mode);
+                String message = error.get("message").asText();
+                assertFalse(message.isBlank(), mode);
+                assertFalse(message.contains("guard-exploded-secret"), message);
+                assertFalse(message.contains("guard-raise-secret"), message);
+                assertFalse(message.contains("guard-error-secret"), message);
+                assertFalse(message.contains("Guard dispute"), message);
+                assertFalse(message.contains("Exception"), message);
+            }
+
+            // The suppressed guard failures are still reported to the realm's diagnostics.
+            assertRecorded(handle, DiagnosticCodes.HTTP_INTERNAL_ERROR, "guard-exploded-secret");
+            assertRecorded(handle, DiagnosticCodes.GUARD_INVALID, "guard-raise-secret");
+            assertRecorded(handle, DiagnosticCodes.HTTP_INTERNAL_ERROR, "guard-error-secret");
+        }
+    }
+
+    @Test
+    void guardFailuresAfterProceedStillFailWithoutACalamityResponse() throws Exception {
+        try (RealmHandle handle = boot(GuardFailureCalamityKingdom.class)) {
+            int port = handle.port();
+
+            HttpResponse<String> runtime = get(port, "/calamity-failure/attack",
+                    Map.of("X-Guard-Failure", "runtime"));
+            JsonNode runtimeError = errorBody(runtime, 500, DiagnosticCodes.HTTP_INTERNAL_ERROR);
+            assertFalse(runtimeError.get("message").asText().contains("guard-exploded-secret"));
+            assertTrue(runtime.headers().firstValue("X-Realm-Calamity").isEmpty());
+
+            HttpResponse<String> dispute = get(port, "/calamity-failure/attack",
+                    Map.of("X-Guard-Failure", "dispute"));
+            JsonNode disputeError = errorBody(dispute, 500, DiagnosticCodes.GUARD_INVALID);
+            assertEquals("The guard raised a dispute of its own.",
+                    disputeError.get("message").asText());
+            assertTrue(dispute.headers().firstValue("X-Realm-Calamity").isEmpty());
+
+            HttpResponse<String> error = get(port, "/calamity-failure/attack",
+                    Map.of("X-Guard-Failure", "error"));
+            JsonNode errorError = errorBody(error, 500, DiagnosticCodes.HTTP_INTERNAL_ERROR);
+            assertFalse(errorError.get("message").asText().contains("guard-error-secret"));
+            assertTrue(error.headers().firstValue("X-Realm-Calamity").isEmpty());
+
+            HttpResponse<String> passed = get(port, "/calamity-failure/attack");
+            assertEquals(200, passed.statusCode(), passed.body());
+            assertEquals("survived", mapper.readTree(passed.body()).get("status").asText());
+        }
+    }
+
+    @Test
     void guardOnABesiegedGuildRunsOnTheRealInstanceOutsideTheCalamityChain() throws Exception {
         // With the dragon certain to strike, the guard's own public method would be struck as well
         // if it ran on the proxy instead of the real Guild instance.
@@ -379,6 +448,17 @@ class GuardIntegrationTest {
                 "expected an emitted " + code + " diagnostic, found "
                         + handle.diagnostics().recorded().stream().map(RealmDiagnostic::code).toList());
         return matching.get(matching.size() - 1);
+    }
+
+    private static void assertRecorded(RealmHandle handle, String code, String technicalFragment) {
+        boolean found = handle.diagnostics().recorded().stream()
+                .anyMatch(diagnostic -> diagnostic.code().equals(code)
+                        && diagnostic.technical().contains(technicalFragment));
+        assertTrue(found, "expected an emitted " + code + " diagnostic whose technical cause contains '"
+                + technicalFragment + "', found "
+                + handle.diagnostics().recorded().stream()
+                .map(diagnostic -> diagnostic.code() + ": " + diagnostic.technical())
+                .toList());
     }
 
     private HttpResponse<String> get(int port, String path) throws Exception {

@@ -277,6 +277,11 @@ public final class HttpDispatcher implements HttpRequestHandler {
     /**
      * Runs the registered Royal Guard chain around the route pipeline for a matched route.
      * Guards do not run for unmatched methods/paths, malformed paths or oversized bodies.
+     *
+     * <p>A calamity response that the chain already produced (a response carrying
+     * {@code X-Realm-Calamity}) always wins over a guard failure: guard failures that were
+     * suppressed by a calamity are still emitted as diagnostics, but the calamity response is
+     * returned with {@code X-Realm-Seed}.
      */
     private HttpResponse invokeGuardedRoute(HttpRequest request, Route route,
                                             Map<String, String> pathVariables, Map<String, String> headers) {
@@ -286,7 +291,7 @@ public final class HttpDispatcher implements HttpRequestHandler {
         Supplier<GuardResponse> downstream = () -> invokeDownstream(request, route, pathVariables);
         GuardResponse guarded;
         try {
-            guarded = guards.execute(guardRequest, downstream);
+            guarded = guards.execute(guardRequest, downstream, diagnostics::emit);
         } catch (HttpRoyalDispute dispute) {
             return error(dispute.statusCode(), dispute.code(), dispute.getMessage(), headers);
         } catch (RealmDispute dispute) {
