@@ -172,8 +172,7 @@ Shipped:
 - `realm-calamities` module with the calamity engine, boot-time settings resolution
   (`REALM-CFG-006`, dragon probability property keeps `REALM-CFG-002`), global kill switch,
   severity scaling and the bounded thread-safe ledger (`RealmHandle.ledger()`).
-- Fixed interception chain (Bandit incoming → Famine → Plague → Dragon Attack → Peasant
-  Rebellion → Bandit outgoing → terminal), per-calamity independent call counters keyed by
+- Fixed interception chain (Bandit incoming → King's Madness → Winter Is Coming → Famine → Plague → Dragon Attack → Peasant Rebellion → Bandit outgoing → terminal), per-calamity independent call counters keyed by
   `(calamity, method signature)`, and method-level `@UnderSiege` overriding class-level.
 - Dragon Attack (deterministic rolls, HTTP 503 + `X-Realm-Calamity: DRAGON_ATTACK`, `REALM-CAL-002`,
   precedence over `HttpRoyalDispute`).
