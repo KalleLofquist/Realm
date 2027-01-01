@@ -43,17 +43,20 @@ the internals.
   scans all test-source `@Kingdom` classes and fails if any two share a package prefix.
   Every new test fixture `@Kingdom` must be in its own unique leaf package.
 
-## Project shape (M4 complete)
+## Project shape (M5 complete)
 
-- M4 ("The Calamities") is complete; later milestones replace or extend the internals.
-  The active modules are `realm-core`, `realm-calamities`, `realm-guilds`, `realm-court`,
-  `realm-test` and `examples/kingdom-treasury`.
+- M5 ("The Royal Guard") is complete; later milestones replace or extend the internals.
+  The active modules are `realm-core`, `realm-calamities`, `realm-guilds`, `realm-guard`,
+  `realm-court`, `realm-test` and `examples/kingdom-treasury`.
 - Public API annotations/types: `@Kingdom`, `@Guild`, `@RoyalDecree`, `@UnderSiege`,
   `@Qualifier`, `Scope`, `@OnCoronation`, `@OnAbdication`, `Calamity`, `Banner`,
   `HttpMethod`, `Realm`, `RealmHandle`, `RealmDispute`, `DragonAttackException`,
   `PeasantRebellionException`, `FamineException`, `BanditRaidException`,
   `Interception`, `Invocation`, `Edicts`, `TownCrier`, `@OnProclamation`, `RoyalCalendar`,
-  `@CalendarJob`, `RoyalArchive`, `InMemoryArchive`, `CalamityLedger`.
+  `@CalendarJob`, `RoyalArchive`, `InMemoryArchive`, `CalamityLedger`,
+  `@RoyalGuard`, `GuardContext`, `GuardRequest`, `GuardResponse`, `GuardRegistry`,
+  `RoyalGuardRegistrar`, `GuardSettings`, `RealmMetrics`, `ValidationPlan`,
+  `@Required`, `@NotBlank`, `@Min`, `@Max`, `@Size`.
 - Keep the medieval vocabulary in names, diagnostics and messages; technical names in
   `technical()` fields and cause lines.
 
@@ -190,14 +193,47 @@ the internals.
 - Request body limit is `HttpDispatcher.MAX_BODY` (1 MiB); the transport reads
   `MAX_BODY + 1` bytes. Keep one source of truth. Over the limit → 413 with
   `REALM-HTTP-007`.
-- Statuses: 200/204 (void), 400, 404, 405 (with `Allow`), 413, 500, 503. Do not add
-  query binding, validation, filters or auth until a milestone owns them.
+- Statuses: 200/204 (void), 400, 404, 405 (with `Allow`), 413, 500, 503.
 - `@RoyalDecree` routes are registered from public methods only (excluding `Object`
   methods); a prototype Guild that declares a public `@RoyalDecree` method is rejected at
   boot with `REALM-HTTP-005` (private/non-public decree methods are ignored).
 - `JdkHttpTransport(int port, long seed)`; port 0 binds an ephemeral port. `close()` is
   idempotent, stops the `HttpServer` and shuts down the virtual-thread executor (no leaked
   non-daemon threads). The transport-level fallback 500 still carries `X-Realm-Seed`.
+
+### Royal Guard and validation
+
+- `@RoyalGuard(order = N)` on singleton `@Guild` methods (non-static, exactly one
+  `GuardContext` param, `void`, any visibility). Prototype guard fails boot
+  `REALM-GUARD-001`. Guards stored in deterministic order (ascending `order`, class name,
+  method signature); invoked on the real unproxied bean instance (`bean.real()`). Matched
+  routes only — 404/405/413/bad encoding bypass guards. `@RoyalGuardRegistrar` registers
+  guards and is called after `container.initialize()`.
+- `GuardContext`: `request()`, `proceed()` (once only), `response()`, `setResponse()` /
+  `addHeader()` (post-processing after `proceed()`), `abort(status, code, message)` (throws
+  `HttpRoyalDispute`; `message` must not be `null`). Calamity response is captured at
+  `proceed()` time; `setResponse`/`addHeader` cannot erase it. When a guard already
+  obtained a calamity response and then fails (any failure type, including
+  `HttpRoyalDispute`), the calamity response wins and the failure is reported to the
+  diagnostics sink (`REALM-HTTP-004`). A misconfigured guard (no proceed/abort) or
+  unexpected exception → `REALM-HTTP-004` HTTP 500.
+- Validation constraints `@Required`, `@NotBlank`, `@Min`, `@Max`, `@Size` are compiled
+  at boot in `Route.create`; mis-typed constraint fails boot `REALM-GUARD-003`. Violations
+  at request time → HTTP 400 `REALM-GUARD-002`. Null semantics: `@Required` rejects null;
+  others accept null. Nested objects traversed depth-first (max 16 levels,
+  `ValidationPlan.MAX_DEPTH`, cycle-safe); interface/abstract fields silently skipped.
+  POJO fields: field annotation wins over same-kind getter annotation (both are unioned).
+- `HttpDispatcher` 4-arg and 5-arg constructors remain backwards-compatible (guards empty,
+  health/metrics disabled). The 8-arg constructor (used by `Realm`) wires the full pipeline.
+- Built-in `GET /realm/health` and `GET /realm/metrics` are matched using Router
+  percent-decoding rules (so `/realm/%68ealth` selects health); bypass guards/validation/
+  calamities; use canonical route labels in metrics. Non-GET on enabled endpoint → 405 +
+  `Allow: GET`. `realm.guard.health.enabled` / `realm.guard.metrics.enabled` (default
+  `true`); invalid value fails boot `REALM-CFG-005`. `RealmMetrics` counters use a single
+  lock per instance so every `snapshot()` is internally consistent.
+- `GuardSettings` reads `realm.guard.*` Edicts at boot; `RealmMetrics` is created by
+  `Realm` and wired into `HttpDispatcher`; records all handled requests even when the
+  metrics endpoint is disabled.
 
 ### Events (Town Crier)
 
@@ -259,13 +295,19 @@ the internals.
   types, an ORM, transaction management, hot reload, an annotation processor, HTTP/2, its
   own TLS stack, a Spring-compatible API. Spring integration is not a current roadmap
   goal; do not add it (or re-open that non-goal) unless the roadmap is explicitly changed.
-- Module dependency direction: `realm-court → realm-calamities → realm-core` and
-  `realm-court → realm-guilds → realm-core`. `realm-test` and `examples` depend on
-  `realm-court` (guilds and calamities transitive).
+- Module dependency direction: `realm-court → realm-calamities → realm-core`,
+  `realm-court → realm-guard → realm-core` and `realm-court → realm-guilds → realm-core`.
+  `realm-test` and `examples` depend on `realm-court` (guilds, guard and calamities transitive).
+- **Module boundary tests:** `ArchitectureBoundaryTest` exists in `realm-core`,
+  `realm-guilds` and `realm-guard`. `realm-core` must not import `realm-guilds`,
+  `realm-court`, `realm-guard` or `realm-test`; `realm-guilds` must not import
+  `realm-court`, `realm-guard` or `realm-test`; `realm-guard` must not import
+  `realm-court`, `realm-guilds`, `realm-calamities` or `realm-test`.
 - Diagnostic codes include: `REALM-DI-001`–`009`, `REALM-CAL-001`–`006`,
   `REALM-CFG-001`–`006`, `REALM-HTTP-001`–`007`, `REALM-EVT-001`–`002`,
-  `REALM-JOB-001`–`002`. All codes live in `DiagnosticCodes`; never rename or renumber.
-- Keep changes small and in the existing style; do not build M5+ features early.
+  `REALM-JOB-001`–`002`, `REALM-GUARD-001`–`003`. All codes live in `DiagnosticCodes`;
+  never rename or renumber.
+- Keep changes small and in the existing style; do not build M6+ features early.
 
 ## Workflow
 

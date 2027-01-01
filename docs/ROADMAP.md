@@ -55,7 +55,7 @@ something you design with rather than fear.
 
 ## The road
 
-Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete. M3 — The Guilds is complete. M4 — The Calamities is complete.**
+Status: **M0 — The Proclamation is complete. M1 — The Founding is complete. M2 — The Royal Court is complete. M3 — The Guilds is complete. M4 — The Calamities is complete. M5 — The Royal Guard is complete.**
 
 ### M0 — The Proclamation ✅
 A walking skeleton: scan, wire two beans, serve one route, let one dragon loose, print
@@ -203,9 +203,44 @@ Shipped:
 
 **M4 — The Calamities is complete.**
 
-### M5 — The Royal Guard
-Request validation, health, metrics, filters — and, after 0.1.0, authentication and
-authorization.
+### M5 — The Royal Guard ✅
+Request validation, `@RoyalGuard` middleware, built-in health and metrics endpoints.
+
+Shipped:
+- `realm-guard` module (`dev.realmframework.guard`) depending on `realm-core` only;
+  `realm-court` gains `api(project(":realm-guard"))`.
+- **Request validation:** `@Required`, `@NotBlank`, `@Min`, `@Max`, `@Size` constraint
+  annotations (runtime, `PARAMETER`/`FIELD`/`RECORD_COMPONENT`/`METHOD`). Plans compiled
+  at boot in `Route.create`; mis-typed constraint fails boot `REALM-GUARD-003`. At request
+  time violations return HTTP 400 `REALM-GUARD-002` with a message listing every violation
+  in deterministic order. Null semantics: `@NotBlank`/`@Min`/`@Max`/`@Size` accept null;
+  `@Required` rejects it. Nested bodies traversed depth-first up to 16 levels, cycle-safe;
+  interface/abstract fields silently skipped; map keys rendered in brackets.
+- **`@RoyalGuard` middleware chain:** `@RoyalGuard(order = N)` on singleton `@Guild`
+  methods (non-static, exactly one `GuardContext` parameter, `void`, any visibility).
+  Prototype guard method fails boot `REALM-GUARD-001`. Guards stored in deterministic order
+  (ascending `order`, class name, method signature) and invoked on `bean.real()` (real
+  unproxied instance). Matched routes only (404/405/413/bad encoding bypass guards).
+  Validation runs inside `proceed()`, downstream of all guards. Guard misconfiguration or
+  unexpected exception → `REALM-HTTP-004`. Calamity response (produced by `proceed()`)
+  always wins over any guard failure after proceed; calamity captured at `proceed()` time so
+  later `setResponse`/`addHeader` cannot erase it. Every suppressed failure (including
+  `HttpRoyalDispute`) emitted to diagnostics sink.
+- **Built-in `GET /realm/health`:** returns `{"status":"UP","kingdom":"…","seed":N}`;
+  bypasses guards/validation/calamities; disabled by `realm.guard.health.enabled=false`.
+- **Built-in `GET /realm/metrics`:** returns snapshot of request counters by method/status/
+  route and calamity ledger summary; self-excluded from its own snapshot; disabled by
+  `realm.guard.metrics.enabled=false`. Route labels: `METHOD /pattern`, `UNMATCHED`.
+- Paths matched with Router percent-decoding rules (e.g. `/realm/%68ealth` selects health).
+  Non-`GET` on an enabled endpoint → 405 + `Allow: GET`. Kill-switch invalid → `REALM-CFG-005`.
+- `DiagnosticCodes`: `REALM-GUARD-001`, `REALM-GUARD-002`, `REALM-GUARD-003`.
+- `ArchitectureBoundaryTest` in `realm-guard` enforces no imports from
+  court/guilds/calamities/test; `realm-core` and `realm-guilds` boundary tests updated to
+  forbid `realm-guard`.
+- 677 tests (realm-core 84, realm-calamities 128, realm-guilds 43, realm-guard 77,
+  realm-court 307, realm-test 38), 0 failures, 0 errors, 0 skipped.
+
+**M5 — The Royal Guard is complete.**
 
 ### M6 — The Coronation
 Documentation, architecture decision records, a 15-minute quickstart and the sample
@@ -228,9 +263,9 @@ an annotation processor · HTTP/2 · its own TLS stack · a Spring-compatible AP
 
 ```
 realm-core          bootstrap · scanning · DI · config · clock · diagnostics
-realm-court         transport · routing · codec · error mapping
+realm-court         transport · routing · codec · error mapping · guard/validation wiring
 realm-guilds        services · town crier · calendar · archives
-realm-guard         filters · validation · auth · metrics · health
+realm-guard         validation constraints · @RoyalGuard middleware · health/metrics endpoints
 realm-calamities    engine · behaviours · ledger
 realm-test          JUnit 5 harness · fake clock · seed control
 examples/           kingdom-treasury · kingdom-siege-demo

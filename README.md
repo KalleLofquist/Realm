@@ -10,16 +10,18 @@ The medieval vocabulary is the personality. Underneath it is a plain Java 25 fra
 constructor injection, ClassGraph scanning, ByteBuddy proxy interception, the JDK's
 `HttpServer` on virtual threads, Jackson and SnakeYAML.
 
-**Status:** M0 "The Proclamation", M1 "The Founding", M2 "The Royal Court" and **M3 "The
-Guilds" are complete**. **M4 "The Calamities" is complete**: `realm-calamities` ships the
-calamity engine, severity settings, bounded ledger and all seven calamities: Dragon Attack,
-Plague, Peasant Rebellion, Famine, Bandit Raid, Winter Is Coming and the King's Madness. The framework ships as `realm-core` (DI, config, scan,
+**Status:** M0 "The Proclamation", M1 "The Founding", M2 "The Royal Court", M3 "The
+Guilds" and M4 "The Calamities" are complete. **M5 "The Royal Guard" is complete**:
+`realm-guard` ships request validation constraints (`@Required`, `@NotBlank`, `@Min`,
+`@Max`, `@Size`), the `@RoyalGuard` middleware chain, and the built-in `GET /realm/health`
+and `GET /realm/metrics` endpoints. The framework ships as `realm-core` (DI, config, scan,
 diagnostics, calamity contracts), `realm-calamities` (engine, ledger, calamity behaviours),
-`realm-court` (HTTP transport, routing, codec, error mapping), `realm-guilds` (Royal
-Archives, Town Crier, Royal Calendar) and `realm-test` (JUnit 5 harness). M3 added
-`InMemoryArchive` for repository abstractions, `TownCrier` for sync/async events, and
-`RoyalCalendar` for scheduled jobs. M2 added `@QueryParam` and `HttpRoyalDispute`. The
-full container, YAML configuration, testable clock and JUnit 5 harness all remain from M1.
+`realm-court` (HTTP transport, routing, codec, error mapping, guard/validation wiring),
+`realm-guilds` (Royal Archives, Town Crier, Royal Calendar), `realm-guard` (validation,
+guard chain, health, metrics) and `realm-test` (JUnit 5 harness). M4 added
+`InMemoryArchive`, `TownCrier`, `RoyalCalendar` and all seven calamities. M2 added
+`@QueryParam` and `HttpRoyalDispute`. The full container, YAML configuration, testable
+clock and JUnit 5 harness remain from M1.
 See [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
@@ -289,6 +291,8 @@ public class MadGuild {
 | `realm.calamities.max-delay-millis` | `5000` | Upper bound for calamity delays, `>= 0`. |
 | `realm.calamities.ledger.capacity` | `10000` | Maximum calamity ledger entries retained before the oldest are dropped, `>= 1`. |
 | `realm.calamities.<calamity-kebab>.severity` | `1.0` | Per-calamity severity in `[0.0, 1.0]` (for example `realm.calamities.dragon-attack.severity`); scales the effective probability, for Plague also the delay, and for Famine shrinks the effective capacity (`0.0` disables Famine). |
+| `realm.guard.health.enabled` | `true` | Enable the built-in `GET /realm/health` endpoint. Set to `false` to disable it and let a user route claim that path. Invalid value fails boot with `REALM-CFG-005`. |
+| `realm.guard.metrics.enabled` | `true` | Enable the built-in `GET /realm/metrics` endpoint. Same validation as health. |
 | `Realm.builder().profiles(String...)` | `realm.profiles.active` property, else `REALM_PROFILES_ACTIVE` env, else none | Active profiles (comma-separated in property/env). Calling with no arguments selects no profiles and overrides the property/env. |
 | `-Drealm.profiles.active=dev,prod` | none | Comma-separated active profiles when the builder does not set any. |
 | `REALM_<UPPER_SNAKE>` env | none | Edict overrides at the highest precedence: strip `REALM_`, lowercase, replace `_` with `.` (`REALM_TREASURY_TAX_RATE` → `treasury.tax.rate`). `REALM_PROFILES_ACTIVE` is reserved. |
@@ -597,12 +601,56 @@ Rules of the road:
   percent-encoding → 400; duplicate names on one method fail boot). For `POST`/`PUT`,
   one extra parameter is bound from the JSON body with Jackson. Return values are
   serialized to JSON; `void` returns `204`.
-- **Status codes:** `200`/`204` success, `400` malformed JSON or bad path/query parameter,
-  `404` unknown path, `405` wrong method (with `Allow`), `413` request body over 1 MiB
-  (`REALM-HTTP-007`), `500` unhandled exception, `503` + `X-Realm-Calamity` when a dragon
-  strikes (`DRAGON_ATTACK`, `REALM-CAL-002`), the peasants rebel (`PEASANT_REBELLION`,
-  `REALM-CAL-004`), Famine refuses a call (`FAMINE`, `REALM-CAL-005`) or a bandit raid cuts a
-  dependency edge (`BANDIT_RAID`, `REALM-CAL-006`).
+- **Request validation:** annotate `@RoyalDecree` method parameters and JSON body fields
+  with `@Required` (null rejected), `@NotBlank` (blank `CharSequence` rejected; null
+  accepted unless `@Required` is also present), `@Min(value)` / `@Max(value)` (numeric
+  bounds; null accepted), or `@Size(min, max)` (`CharSequence`, `Collection`, `Map`,
+  array; null accepted). Constraint annotations may also be placed on record components
+  or POJO fields (field wins over same-kind getter annotation). Constraints are compiled
+  at boot; a mis-typed constraint (e.g. `@NotBlank` on an `int`) fails boot with
+  `REALM-GUARD-003`. At request time a violation returns HTTP 400:
+  `{"code":"REALM-GUARD-002","message":"By order of the Royal Guard, the petition was
+  refused: <violations>."}`. Nested bodies are traversed recursively (max 16 levels,
+  cycle-safe; interface/abstract fields are skipped; map keys are rendered in brackets).
+  Violations are reported in deterministic order: parameters left to right, each in
+  constraint declaration order, then nested fields by depth-first traversal.
+- **Royal Guard middleware (`@RoyalGuard`):** annotate a singleton `@Guild` method with
+  `@RoyalGuard(order = N)` (default `0`) to register it as a request guard. The guard
+  receives a `GuardContext` and must either call `context.proceed()` exactly once
+  (optionally post-processing the returned `GuardResponse` with `setResponse()` or
+  `addHeader()`) or short-circuit with `context.abort(status, code, message)` (throws
+  `HttpRoyalDispute`). Guards run in deterministic order (ascending `order`, then class
+  name, then method signature) on matched routes only (404/405/413/bad encoding bypass).
+  Validation runs inside `proceed()`, downstream of all guards. A guard that returns
+  without proceeding or aborting, or throws unexpectedly, maps to HTTP 500
+  (`REALM-HTTP-004`). A calamity response (one carrying `X-Realm-Calamity`) produced
+  by `proceed()` always wins over any guard failure or short-circuit attempt thrown
+  after `proceed()`. Guards run on the real, unproxied bean instance; self-invocation
+  inside a guard's own Guild bypasses interception. Prototype Guilds may not declare
+  `@RoyalGuard` methods (`REALM-GUARD-001`).
+
+  ```java
+  @Guild
+  public class AuthGuard {
+      @RoyalGuard(order = 10)
+      void checkToken(GuardContext ctx) {
+          String token = ctx.request().header("X-Token");
+          if (token == null) {
+              ctx.abort(401, "REALM-GATE-001", "No token presented to the Royal Guard.");
+          }
+          GuardResponse response = ctx.proceed();
+          ctx.addHeader("X-Processed-By", "AuthGuard");
+      }
+  }
+  ```
+- **Status codes:** `200`/`204` success, `400` malformed JSON, bad path/query parameter,
+  or validation violation (`REALM-GUARD-002`), `404` unknown path, `405` wrong method
+  (with `Allow`), `413` request body over 1 MiB (`REALM-HTTP-007`), `500` unhandled
+  exception or guard misconfiguration (`REALM-HTTP-004`), `503` + `X-Realm-Calamity` when
+  a dragon strikes (`DRAGON_ATTACK`, `REALM-CAL-002`), the peasants rebel
+  (`PEASANT_REBELLION`, `REALM-CAL-004`), Famine refuses a call (`FAMINE`,
+  `REALM-CAL-005`) or a bandit raid cuts a dependency edge (`BANDIT_RAID`,
+  `REALM-CAL-006`).
 - **Custom HTTP errors:** throw `HttpRoyalDispute(statusCode, code, message)` from a Guild
   method to signal a specific 4xx–5xx HTTP status. The body will be
   `{"code":"...","message":"..."}` with the given code and message. Calamities take
@@ -649,8 +697,46 @@ Rules of the road:
   methods; non-static, zero parameters, `void`, any visibility. Prototype Guilds may not
   declare `@CalendarJob` (`REALM-JOB-001`). Throwing jobs emit `REALM-JOB-002` and keep
   their schedule.
-- **Unknown methods / statuses:** exact paths and `{var}` segments only. No validation,
-  filters, auth, etc. yet — those are later milestones.
+- **Unknown methods / statuses:** exact paths and `{var}` segments only. No auth,
+  query validation, or field injection — those are later milestones.
+
+### Built-in endpoints (health and metrics)
+
+Two built-in `GET` endpoints are enabled by default and bypass guards, validation and
+calamity interception:
+
+**`GET /realm/health`** — returns `{"status":"UP","kingdom":"<simple class name>","seed":<N>}`
+with HTTP 200, `Content-Type: application/json; charset=utf-8` and `X-Realm-Seed`. Disable
+with `realm.guard.health.enabled=false` in `realm.yml`; when disabled a user route on the
+same path is served normally.
+
+**`GET /realm/metrics`** — returns a snapshot of request counters and the calamity ledger:
+
+```json
+{
+  "requests": {
+    "total": 42,
+    "byMethod": {"GET": 30, "POST": 12},
+    "byStatus": {"200": 35, "404": 5, "503": 2},
+    "byRoute": {"GET /treasury/{id}": 30, "POST /treasury/transfer": 10, "UNMATCHED": 5}
+  },
+  "calamities": {
+    "entries": 3,
+    "overflow": 0,
+    "byCalamity": {"DRAGON_ATTACK": 3},
+    "byOutcome": {"TRIGGERED": 3}
+  }
+}
+```
+
+Route labels are `METHOD /pattern` for matched routes (e.g. `GET /treasury/{id}`) and
+`UNMATCHED` for 404/405/413/bad-encoding/unexpected-error responses. The metrics request
+itself is not counted in its own snapshot. Disable with `realm.guard.metrics.enabled=false`.
+
+A non-`GET` request to an enabled endpoint returns `405` + `Allow: GET`. Paths are
+percent-decoded before matching, so `/realm/%68ealth` selects the health endpoint. When
+both endpoints are disabled and a user `@RoyalDecree` claims the same path, the user route
+serves it normally.
 
 ### What the Realm will not do
 
@@ -684,12 +770,15 @@ delivered by the Royal Advisor. Examples:
 | `REALM-CFG-004` | Required edict key missing or blank |
 | `REALM-CFG-005` | Edict value has the wrong shape or cannot be converted to the requested type |
 | `REALM-CFG-006` | Invalid calamity setting (severity, plague/peasant/bandit probabilities, plague delay, famine capacity/queue/wait, ledger capacity, max delay or enabled flag) |
-| `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error, route config (including a public `@RoyalDecree` on a prototype Guild), bind failure |
+| `REALM-HTTP-001` … `006` | Bad request, not found, method not allowed, internal error (`REALM-HTTP-004` also covers guard misconfiguration), route config (including a public `@RoyalDecree` on a prototype Guild), bind failure |
 | `REALM-HTTP-007` | Request body exceeds the 1 MiB limit (HTTP 413) |
 | `REALM-EVT-001` | Invalid `@OnProclamation` declaration or prototype listener |
 | `REALM-EVT-002` | Async listener failure (WARN; remaining listeners still delivered) |
 | `REALM-JOB-001` | Invalid `@CalendarJob` declaration or prototype job |
 | `REALM-JOB-002` | Calendar job threw during execution (WARN; schedule continues) |
+| `REALM-GUARD-001` | Invalid `@RoyalGuard` declaration (prototype Guild, bad method signature, static method, non-void return) |
+| `REALM-GUARD-002` | Request validation violation (HTTP 400) |
+| `REALM-GUARD-003` | Invalid validation constraint declaration (boot failure — e.g. `@NotBlank` on an `int`) |
 
 Example (`REALM-CAL-001`):
 
@@ -702,11 +791,12 @@ Example (`REALM-CAL-001`):
 ## Build and test
 
 ```powershell
-.\gradlew.bat build            # compile + all tests
-.\gradlew.bat :realm-core:test # framework contracts and invariants
-.\gradlew.bat :realm-calamities:test # calamity engine, settings, ledger and behaviour tests
-.\gradlew.bat :realm-court:test # HTTP/routing and realm integration tests
-.\gradlew.bat :realm-guilds:test # archives, events, calendar tests
+.\gradlew.bat build                   # compile + all tests
+.\gradlew.bat :realm-core:test        # framework contracts and invariants
+.\gradlew.bat :realm-calamities:test  # calamity engine, settings, ledger and behaviour tests
+.\gradlew.bat :realm-court:test       # HTTP/routing and realm integration tests
+.\gradlew.bat :realm-guilds:test      # archives, events, calendar tests
+.\gradlew.bat :realm-guard:test       # validation, guard chain, health, metrics tests
 ```
 
 The tests cover:
@@ -787,6 +877,24 @@ The tests cover:
   downstream entries, cross-guild context isolation, method-level override excluding Winter, global
   kill switch, severity 0 and `delay-millis`/`ramp-millis` validation (`REALM-CFG-006`),
 - percent-decoded path segments and the 413 `REALM-HTTP-007` boundary.
+- Royal Guard: `@RoyalGuard` validation (prototype, static, non-void, wrong arity
+  `REALM-GUARD-001`), deterministic chain order, pre/post processing, `GuardContext` API
+  (proceed once, setResponse, addHeader, abort), calamity precedence over guard
+  dispute/failure after proceed (calamity captured at proceed time, survives response
+  replacement), suppressed failures emitted to diagnostics, guard running on real unproxied
+  instance inside a besieged Guild.
+- Request validation: `@Required`/`@NotBlank`/`@Min`/`@Max`/`@Size` on parameters, record
+  components and POJO fields (field wins over same-kind getter); boot failure
+  `REALM-GUARD-003` for mis-typed constraints; deterministic violation ordering; HTTP 400
+  `REALM-GUARD-002`; null/blank semantics; nested traversal with cycle protection and depth
+  limit; interface/abstract fields skipped; map key rendering.
+- Built-in health/metrics: `GET /realm/health` (JSON `status`/`kingdom`/`seed`), `GET
+  /realm/metrics` (request counters by method/status/route, calamity ledger summary),
+  self-exclusion of metrics request from its own snapshot, percent-decoded path matching,
+  canonical route labels (e.g. `GET /realm/health`), guard/calamity bypass, 405 +
+  `Allow: GET` for non-GET on enabled endpoint, 413 before built-in dispatch,
+  `realm.guard.health.enabled` / `realm.guard.metrics.enabled` kill switches
+  (`REALM-CFG-005` on invalid value), disabled built-in falls through to user routes.
 - Royal Archives: `InMemoryArchive` thread-safety, insertion order, `save`/`findById`/
   `findAll`/`deleteById`/`existsById`/`count`/`clear`, null-id rejection.
 - Town Crier: `@OnProclamation` validation (prototype, static, wrong arity, non-void,
@@ -797,10 +905,12 @@ The tests cover:
   non-void `REALM-JOB-001`), fixed-rate and fixed-delay scheduling, throwing job emits
   `REALM-JOB-002` and continues, `close()` idempotent, post-close `addJob` rejection.
 - `@RealmTest` parameter injection for `TownCrier` and `RoyalCalendar`.
-- **Module boundary enforcement** (`ArchitectureBoundaryTest` in `realm-core` and `realm-guilds`):
-  `realm-core` must not import `realm-guilds`, `realm-court` or `realm-test` types;
-  `realm-guilds` must not import `realm-court` or `realm-test` types. These rules use
-  ArchUnit and fail the build the moment an import violates the dependency direction.
+- **Module boundary enforcement** (`ArchitectureBoundaryTest` in `realm-core`, `realm-guilds`
+  and `realm-guard`): `realm-core` must not import `realm-guilds`, `realm-court`,
+  `realm-guard` or `realm-test` types; `realm-guilds` must not import `realm-court`,
+  `realm-guard` or `realm-test` types; `realm-guard` must not import `realm-court`,
+  `realm-guilds`, `realm-calamities` or `realm-test` types. These rules use ArchUnit and
+  fail the build the moment an import violates the dependency direction.
 - **AGENTS.md invariant meta-tests** (`AgentsInvariantTest` in `realm-core`): no `@Disabled`
   anywhere in test sources; no machine-specific `org.gradle.java.installations.paths` in
   production sources; no two `@Kingdom` test fixtures share a package prefix (prevents
@@ -817,7 +927,8 @@ CONTRIBUTING.md                how to build, test and contribute
 realm-core/                    DI · config · scan · diagnostics · calamity contracts
 realm-calamities/              calamity engine · ledger · all seven calamities (dragon, plague, peasant rebellion, famine, bandit raid, winter is coming, king's madness)
 realm-guilds/                  Royal Archives · Town Crier · Royal Calendar
-realm-court/                   HTTP transport · routing · codec · error mapping
+realm-guard/                   validation constraints · @RoyalGuard middleware · health/metrics endpoints
+realm-court/                   HTTP transport · routing · codec · error mapping · guard/validation wiring
 realm-test/                    JUnit 5 harness (@RealmTest, MutableClock)
 examples/kingdom-treasury/     the demo kingdom
 docs/ROADMAP.md                the road from M0 to 0.1.0
@@ -825,9 +936,10 @@ docs/adr/0001-interception-seam.md  why ByteBuddy delegate-to-instance, and its 
 .github/                       CI workflow and issue templates
 ```
 
-Dependency direction: `realm-court → realm-calamities → realm-core` and
-`realm-court → realm-guilds → realm-core`. `examples` and `realm-test` depend on
-`realm-court` and receive `realm-guilds` and `realm-calamities` transitively.
+Dependency direction: `realm-court → realm-calamities → realm-core`,
+`realm-court → realm-guard → realm-core` and `realm-court → realm-guilds → realm-core`.
+`examples` and `realm-test` depend on `realm-court` and receive `realm-guilds`,
+`realm-calamities` and `realm-guard` transitively.
 
 Key packages in `realm-core`:
 
@@ -850,6 +962,15 @@ dev.realmframework.core            Realm (entry point), RealmHandle
 dev.realmframework.core.http       JdkHttpTransport, Router, Route, HttpDispatcher
 dev.realmframework.core.spi        HttpTransport, HttpRequest/Response/Handler
 dev.realmframework.core.internal   RealmRuntime
+```
+
+Key packages in `realm-guard`:
+
+```
+dev.realmframework.guard           @RoyalGuard, GuardContext, GuardRequest, GuardResponse,
+                                   GuardRegistry, RoyalGuardRegistrar, GuardSettings,
+                                   RealmMetrics, ValidationPlan,
+                                   @Required, @NotBlank, @Min, @Max, @Size
 ```
 
 Key packages in `realm-guilds`:
