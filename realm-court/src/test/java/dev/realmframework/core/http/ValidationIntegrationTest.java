@@ -271,6 +271,33 @@ class ValidationIntegrationTest {
     }
 
     @Test
+    void mapBodyEntriesAreValidatedEndToEnd() throws Exception {
+        try (RealmHandle handle = bootBasic()) {
+            int port = handle.port();
+            ValidationGuild guild = handle.bean(ValidationGuild.class);
+
+            HttpResponse<String> invalid = post(port, "/validate/inventory",
+                    "{\"items\":{\"first\":{\"sku\":\"\",\"qty\":-1},"
+                            + "\"second\":{\"sku\":\"shield\",\"qty\":0}}}");
+            assertEquals(400, invalid.statusCode(), invalid.body());
+            assertEquals("42", invalid.headers().firstValue("X-Realm-Seed").orElse(null));
+            JsonNode error = mapper.readTree(invalid.body());
+            assertEquals(DiagnosticCodes.GUARD_VALIDATION_FAILED, error.get("code").asText());
+            assertEquals(message(
+                            "request body.items[first].sku must not be blank",
+                            "request body.items[first].qty must be at least 0"),
+                    error.get("message").asText());
+            assertEquals(0, guild.invocations(), "the Guild must not be invoked when validation fails");
+
+            HttpResponse<String> valid = post(port, "/validate/inventory",
+                    "{\"items\":{\"second\":{\"sku\":\"shield\",\"qty\":0}}}");
+            assertEquals(200, valid.statusCode(), valid.body());
+            assertEquals(1, mapper.readTree(valid.body()).get("count").asInt());
+            assertEquals(1, guild.invocations());
+        }
+    }
+
+    @Test
     void nullJsonBodyFailsWithRequiredViolation() throws Exception {
         try (RealmHandle handle = bootBasic()) {
             HttpResponse<String> response = post(handle.port(), "/validate/order", "null");

@@ -41,4 +41,10 @@ public class ValidationGuild {
         invocations.incrementAndGet();
         return Map.of("holder", order.holder(), "amount", order.amount());
     }
+
+    @RoyalDecree(path = "/validate/inventory", method = HttpMethod.POST)
+    public Map<String, Object> inventory(ValidationInventory inventory) {
+        invocations.incrementAndGet();
+        return Map.of("count", inventory.items().size());
+    }
 }

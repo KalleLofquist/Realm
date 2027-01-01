@@ -56,6 +56,37 @@ class ValidationPlanTest {
         }
     }
 
+    record Bag(Map<String, List<Item>> groups) {
+    }
+
+    static class BasePojo {
+        @NotBlank
+        String title;
+
+        // A static field is not part of the validated state; even an invalid-for-type
+        // constraint on it must be ignored.
+        @Min(1)
+        static String ignoredStaticConstraint;
+    }
+
+    static class ChildPojo extends BasePojo {
+        private String code;
+
+        @Required
+        Integer limit;
+
+        ChildPojo(String title, String code, Integer limit) {
+            this.title = title;
+            this.code = code;
+            this.limit = limit;
+        }
+
+        @NotBlank
+        public String getCode() {
+            return code;
+        }
+    }
+
     static class Targets {
 
         void required(@Required String value) {
@@ -85,7 +116,19 @@ class ValidationPlanTest {
         void sizeString(@Size(min = 2, max = 4) String value) {
         }
 
+        void sizeStringMin(@Size(min = 2) String value) {
+        }
+
+        void sizeListMin(@Size(min = 2) List<String> value) {
+        }
+
         void sizeList(@Size(min = 1, max = 2) List<String> value) {
+        }
+
+        void bag(Bag bag) {
+        }
+
+        void pojo(ChildPojo pojo) {
         }
 
         void sizeMap(@Size(max = 1) Map<String, String> value) {
@@ -251,7 +294,50 @@ class ValidationPlanTest {
         assertEquals(List.of(), arrayPlan.validate(new Object[]{new int[]{1, 2}}));
     }
 
+    @Test
+    void sizeMinOnlyBoundsUseTheAtLeastMessage() throws Exception {
+        ValidationPlan stringMin = plan(Targets.class.getDeclaredMethod("sizeStringMin", String.class));
+        assertEquals(List.of(), stringMin.validate(new Object[]{null}));
+        assertEquals(List.of("parameter 'value' must be at least 2 characters long"),
+                stringMin.validate(new Object[]{"a"}));
+        assertEquals(List.of(), stringMin.validate(new Object[]{"ab"}));
+
+        ValidationPlan listMin = plan(Targets.class.getDeclaredMethod("sizeListMin", List.class));
+        assertEquals(List.of("parameter 'value' must have a size of at least 2"),
+                listMin.validate(new Object[]{List.of("a")}));
+        assertEquals(List.of(), listMin.validate(new Object[]{List.of("a", "b")}));
+    }
+
     // --- Nested bodies ---
+
+    @Test
+    void nestedCollectionsInsideMapsAreValidated() throws Exception {
+        ValidationPlan plan = plan(Targets.class.getDeclaredMethod("bag", Bag.class));
+        Bag invalid = new Bag(Map.of("g", List.of(new Item("ok", 1), new Item(" ", -1))));
+
+        assertEquals(List.of(
+                "parameter 'bag'.groups[g][1].sku must not be blank",
+                "parameter 'bag'.groups[g][1].qty must be at least 0"),
+                plan.validate(new Object[]{invalid}));
+        assertEquals(List.of(), plan.validate(new Object[]{new Bag(null)}),
+                "a null map is skipped");
+    }
+
+    @Test
+    void pojoHierarchyGetterConstraintsAndStaticFieldsAreHandled() throws Exception {
+        ValidationPlan plan = plan(Targets.class.getDeclaredMethod("pojo", ChildPojo.class));
+
+        // Superclass fields come first, then subclass fields in declaration order. The constraint
+        // on the private 'code' field is read from its annotated getter; the static field is
+        // skipped entirely (its @Min would otherwise be a boot error on a String).
+        assertEquals(List.of(
+                "parameter 'pojo'.title must not be blank",
+                "parameter 'pojo'.code must not be blank",
+                "parameter 'pojo'.limit must not be null"),
+                plan.validate(new Object[]{new ChildPojo(" ", " ", null)}));
+        assertEquals(List.of(), plan.validate(new Object[]{new ChildPojo("king", "sword", 1)}));
+        assertEquals(List.of(), plan.validate(new Object[]{null}), "a null POJO is skipped");
+    }
 
     @Test
     void validatesNestedRecordsCollectionsArraysAndMaps() throws Exception {

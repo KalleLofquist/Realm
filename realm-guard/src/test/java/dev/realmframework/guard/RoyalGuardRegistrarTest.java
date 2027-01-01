@@ -242,6 +242,72 @@ class RoyalGuardRegistrarTest {
         assertEquals(List.of("base:hidden", "derived:hidden"), CALLS);
     }
 
+    abstract static class BasePackagePrivateGuardGuild {
+
+        @RoyalGuard
+        void gate(GuardContext context) {
+            CALLS.add("base:gate");
+            context.proceed();
+        }
+    }
+
+    @Guild
+    public static class PackagePrivateGuardGuild extends BasePackagePrivateGuardGuild {
+
+        @Override
+        @RoyalGuard
+        void gate(GuardContext context) {
+            CALLS.add("derived:gate");
+            context.proceed();
+        }
+    }
+
+    @Test
+    void packagePrivateGuardOverrideInTheSamePackageRunsOnce() {
+        GuardRegistry registry = registry(PackagePrivateGuardGuild.class);
+
+        assertEquals(1, registry.size());
+        assertEquals(PackagePrivateGuardGuild.class,
+                registry.entries().get(0).method().getDeclaringClass());
+
+        registry.execute(request(), () -> new GuardResponse(200, Map.of(), new byte[0]));
+
+        assertEquals(List.of("derived:gate"), CALLS);
+    }
+
+    abstract static class BaseUnannotatedOverrideGuardGuild {
+
+        @RoyalGuard
+        void guard(GuardContext context) {
+            CALLS.add("base:guard");
+            context.proceed();
+        }
+    }
+
+    @Guild
+    public static class UnannotatedOverrideGuardGuild extends BaseUnannotatedOverrideGuardGuild {
+
+        @Override
+        void guard(GuardContext context) {
+            CALLS.add("derived:unannotated");
+            context.proceed();
+        }
+    }
+
+    @Test
+    void unannotatedOverrideKeepsTheSuperclassGuardEntryExactlyOnce() {
+        GuardRegistry registry = registry(UnannotatedOverrideGuardGuild.class);
+
+        assertEquals(1, registry.size(), "an unannotated override does not register a second guard");
+        assertEquals(BaseUnannotatedOverrideGuardGuild.class,
+                registry.entries().get(0).method().getDeclaringClass());
+
+        registry.execute(request(), () -> new GuardResponse(200, Map.of(), new byte[0]));
+
+        assertEquals(List.of("derived:unannotated"), CALLS,
+                "the superclass guard method still dispatches virtually to the override");
+    }
+
     // --- Validation (REALM-GUARD-001) ---
 
     @Guild

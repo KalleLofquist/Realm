@@ -147,6 +147,36 @@ class HealthMetricsIntegrationTest {
     }
 
     @Test
+    void metricsRecordBindingErrorsAndOversizedRequests() throws Exception {
+        try (RealmHandle handle = boot(MetricsBasicKingdom.class)) {
+            int port = handle.port();
+
+            HttpResponse<String> malformed = post(port, "/items", "{not json");
+            assertEquals(400, malformed.statusCode(), malformed.body());
+            assertEquals(SEED, malformed.headers().firstValue("X-Realm-Seed").orElse(null));
+
+            byte[] oversized = new byte[1024 * 1024 + 1];
+            Arrays.fill(oversized, (byte) 'x');
+            HttpResponse<String> tooLarge = post(port, "/items",
+                    new String(oversized, StandardCharsets.UTF_8));
+            assertEquals(413, tooLarge.statusCode(), tooLarge.body());
+            assertEquals(SEED, tooLarge.headers().firstValue("X-Realm-Seed").orElse(null));
+
+            HttpResponse<String> metricsResponse = get(port, "/realm/metrics");
+            assertMetricsResponse(metricsResponse);
+            JsonNode requests = mapper.readTree(metricsResponse.body()).get("requests");
+            assertEquals(2, requests.get("total").asLong(),
+                    "the metrics request itself is not part of its own snapshot");
+            assertEquals(1, requests.get("byStatus").get("400").asLong());
+            assertEquals(1, requests.get("byStatus").get("413").asLong());
+            assertEquals(1, requests.get("byRoute").get("POST /items").asLong(),
+                    "a malformed body is still attributed to the matched route pattern");
+            assertEquals(1, requests.get("byRoute").get("UNMATCHED").asLong(),
+                    "an oversized body is rejected before routing and uses the stable label");
+        }
+    }
+
+    @Test
     void calamityMetricsSummariseTheLedgerAndBypassInterception() throws Exception {
         System.setProperty(DragonAttack.PROBABILITY_PROPERTY, "1.0");
         try (RealmHandle handle = boot(MetricsCalamityKingdom.class)) {

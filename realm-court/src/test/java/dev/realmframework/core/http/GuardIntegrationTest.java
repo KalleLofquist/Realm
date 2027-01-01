@@ -7,14 +7,26 @@ import dev.realmframework.core.Banner;
 import dev.realmframework.core.Realm;
 import dev.realmframework.core.RealmDispute;
 import dev.realmframework.core.RealmHandle;
+import dev.realmframework.core.di.Container;
+import dev.realmframework.core.diagnostics.Advisor;
+import dev.realmframework.core.diagnostics.AdvisorStyle;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
+import dev.realmframework.core.diagnostics.Diagnostics;
 import dev.realmframework.core.diagnostics.RealmDiagnostic;
 import dev.realmframework.core.diagnostics.Severity;
 import dev.realmframework.fixtures.m5guard.badsignature.GuardBadSignatureKingdom;
 import dev.realmframework.fixtures.m5guard.besiegedguard.GuardBesiegedKingdom;
 import dev.realmframework.fixtures.m5guard.calamity.GuardCalamityKingdom;
 import dev.realmframework.fixtures.m5guard.calamityguardfailure.GuardFailureCalamityKingdom;
+import dev.realmframework.fixtures.m5guard.metadata.GuardMetadataKingdom;
+import dev.realmframework.fixtures.m5guard.metadata.MetadataDecreeGuild;
+import dev.realmframework.fixtures.m5guard.metadata.MetadataGuardGuild;
+import dev.realmframework.fixtures.m5guard.metadata.MetadataPayload;
 import dev.realmframework.fixtures.m5guard.misconfigured.GuardMisconfiguredKingdom;
+import dev.realmframework.fixtures.m5guard.ordering.AlphaGuardGuild;
+import dev.realmframework.fixtures.m5guard.ordering.BetaGuardGuild;
+import dev.realmframework.fixtures.m5guard.ordering.DeltaGuardGuild;
+import dev.realmframework.fixtures.m5guard.ordering.GammaGuardGuild;
 import dev.realmframework.fixtures.m5guard.ordering.GuardOrderDecreeGuild;
 import dev.realmframework.fixtures.m5guard.ordering.GuardOrderKingdom;
 import dev.realmframework.fixtures.m5guard.ordering.GuardTrace;
@@ -22,10 +34,15 @@ import dev.realmframework.fixtures.m5guard.prototype.GuardPrototypeKingdom;
 import dev.realmframework.fixtures.m5guard.shortcircuit.GateDecreeGuild;
 import dev.realmframework.fixtures.m5guard.shortcircuit.GuardGateKingdom;
 import dev.realmframework.fixtures.m5guard.throwing.GuardThrowingKingdom;
+import dev.realmframework.guard.GuardRegistry;
+import dev.realmframework.guard.GuardRequest;
+import dev.realmframework.guard.RoyalGuardRegistrar;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -65,11 +82,13 @@ class GuardIntegrationTest {
         savedProbability = System.getProperty(DragonAttack.PROBABILITY_PROPERTY);
         System.setProperty(DragonAttack.PROBABILITY_PROPERTY, "0.0");
         GuardTrace.clear();
+        MetadataGuardGuild.reset();
     }
 
     @AfterEach
     void tearDown() {
         GuardTrace.clear();
+        MetadataGuardGuild.reset();
         if (savedProbability == null) {
             System.clearProperty(DragonAttack.PROBABILITY_PROPERTY);
         } else {
@@ -140,6 +159,33 @@ class GuardIntegrationTest {
                     "gamma:post:400"), GuardTrace.entries(),
                     "the guards proceed into validation and never reach the route method");
             assertEquals(0, decree.invocations());
+        }
+    }
+
+    @Test
+    void guardRequestCarriesTheMatchedRouteAndRequestMetadata() throws Exception {
+        try (RealmHandle handle = boot(GuardMetadataKingdom.class)) {
+            String body = "{\"name\":\"Excalibur\"}";
+
+            HttpResponse<String> response = send(handle.port(), "POST",
+                    "/metadata/items/sword?limit=5", body, Map.of("X-Test", "one"));
+
+            assertEquals(200, response.statusCode(), response.body());
+            assertEquals(SEED, response.headers().firstValue("X-Realm-Seed").orElse(null));
+            assertEquals("sword", mapper.readTree(response.body()).get("id").asText());
+            assertEquals("Excalibur", mapper.readTree(response.body()).get("name").asText());
+
+            GuardRequest captured = MetadataGuardGuild.captured();
+            assertNotNull(captured, "the guard must observe the request snapshot");
+            assertEquals("POST", captured.method());
+            assertEquals("/metadata/items/sword", captured.path());
+            assertEquals("limit=5", captured.rawQuery());
+            assertEquals("one", captured.header("x-test"));
+            assertEquals(body, captured.bodyAsString());
+            assertEquals("/metadata/items/{id}", captured.routePattern());
+            assertEquals("POST", captured.routeMethod());
+            assertEquals(MetadataDecreeGuild.class.getMethod("item", String.class, MetadataPayload.class),
+                    captured.decree());
         }
     }
 
@@ -373,6 +419,39 @@ class GuardIntegrationTest {
             errorBody(tooLarge, 413, DiagnosticCodes.HTTP_PAYLOAD_TOO_LARGE);
             assertEquals(List.of(), GuardTrace.entries(), "413 must not run guards");
             assertEquals(0, decree.invocations());
+        }
+    }
+
+    @Test
+    void malformedPercentEncodingPathBypassesGuards() throws Exception {
+        // Invalid escapes are rejected client-side by java.net.http.HttpClient, so this is
+        // exercised at the dispatcher seam (see RouterTest).
+        Diagnostics diagnostics = new Diagnostics(new Advisor(AdvisorStyle.PLAIN),
+                new PrintStream(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8));
+        Container container = new Container(
+                List.of(AlphaGuardGuild.class, BetaGuardGuild.class, GammaGuardGuild.class,
+                        DeltaGuardGuild.class, GuardOrderDecreeGuild.class),
+                diagnostics, (beanClass, displayName) -> null);
+        try {
+            container.initialize();
+            GuardRegistry guards = RoyalGuardRegistrar.register(container);
+            assertFalse(guards.isEmpty(), "the ordering fixture must register guards");
+            Router router = RouteRegistrar.buildRouter(container);
+            HttpDispatcher dispatcher = new HttpDispatcher(router, new ObjectMapper(), 42,
+                    diagnostics, guards);
+
+            dev.realmframework.core.spi.HttpResponse response = dispatcher.handle(
+                    new dev.realmframework.core.spi.HttpRequest("GET", "/guarded/item/bad%ZZ",
+                            null, Map.of(), new byte[0]));
+
+            assertEquals(400, response.status());
+            assertEquals(SEED, response.headers().get(HttpDispatcher.SEED_HEADER));
+            assertEquals(DiagnosticCodes.HTTP_BAD_REQUEST,
+                    mapper.readTree(response.body()).get("code").asText());
+            assertEquals(List.of(), GuardTrace.entries(),
+                    "a malformed request path must not run the Royal Guard chain");
+        } finally {
+            container.close();
         }
     }
 
