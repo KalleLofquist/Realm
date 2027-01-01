@@ -279,6 +279,97 @@ class KingsMadnessIntegrationTest {
     }
 
     // -------------------------------------------------------------------------
+    // Madness selects Plague: DELAYED ledger entry
+    // -------------------------------------------------------------------------
+
+    @Test
+    void madnessDelegatingToPlagueDelaysCallAndRecordsDelayedEntry() throws NoSuchMethodException {
+        System.setProperty(CalamitySettings.KINGS_MADNESS_PROBABILITY_PROPERTY, "1.0");
+        disableAllOtherCalamities();
+        // Enable plague probability 1.0, zero delay (fast test)
+        System.setProperty(CalamitySettings.PLAGUE_PROBABILITY_PROPERTY, "1.0");
+        System.setProperty(CalamitySettings.PLAGUE_DELAY_MILLIS_PROPERTY, "0");
+        System.setProperty(CalamitySettings.MAX_DELAY_MILLIS_PROPERTY, "0");
+        System.setProperty(CalamitySettings.severityProperty(Calamity.PLAGUE), "1.0");
+
+        Method method = MadnessFixtureGuild.class.getMethod("invoke", String.class);
+        String sig = DragonAttack.signatureOf(method);
+
+        try (RealmHandle handle = boot()) {
+            MadnessFixtureGuild guild = handle.bean(MadnessFixtureGuild.class);
+
+            int plagueCallIndex = -1;
+            for (int i = 0; i < 20; i++) {
+                if (KingsMadness.select(SEED, sig, i) == Calamity.PLAGUE) {
+                    plagueCallIndex = i;
+                    break;
+                }
+            }
+            assertTrue(plagueCallIndex >= 0, "Plague must be selectable by King's Madness within 20 calls");
+
+            for (int i = 0; i < plagueCallIndex; i++) {
+                try { guild.invoke("x"); } catch (Exception ignored) {}
+            }
+
+            // Plague at probability 1.0 must trigger (DELAYED), call succeeds (no exception)
+            assertDoesNotThrow(() -> guild.invoke("x"),
+                    "plague selected by madness must delay (not throw) the call");
+
+            List<CalamityLedger.Entry> plagueEntries = handle.ledger().entries().stream()
+                    .filter(e -> e.calamity() == Calamity.PLAGUE).toList();
+            assertTrue(plagueEntries.stream().anyMatch(
+                    e -> e.outcome() == CalamityLedger.Outcome.DELAYED),
+                    "Plague DELAYED entry must be in ledger when selected by King's Madness; entries: "
+                            + plagueEntries);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Madness selects Winter: RAMPED ledger entry
+    // -------------------------------------------------------------------------
+
+    @Test
+    void madnessDelegatingToWinterRecordsRampedEntry() throws NoSuchMethodException {
+        System.setProperty(CalamitySettings.KINGS_MADNESS_PROBABILITY_PROPERTY, "1.0");
+        disableAllOtherCalamities();
+        // Enable Winter with full ramp (at boot rampFactor=0, delay=0)
+        System.setProperty(CalamitySettings.WINTER_RAMP_MILLIS_PROPERTY, "1000");
+        System.setProperty(CalamitySettings.WINTER_DELAY_MILLIS_PROPERTY, "0");
+        System.setProperty(CalamitySettings.severityProperty(Calamity.WINTER_IS_COMING), "1.0");
+
+        Method method = MadnessFixtureGuild.class.getMethod("invoke", String.class);
+        String sig = DragonAttack.signatureOf(method);
+
+        try (RealmHandle handle = boot()) {
+            MadnessFixtureGuild guild = handle.bean(MadnessFixtureGuild.class);
+
+            int winterCallIndex = -1;
+            for (int i = 0; i < 20; i++) {
+                if (KingsMadness.select(SEED, sig, i) == Calamity.WINTER_IS_COMING) {
+                    winterCallIndex = i;
+                    break;
+                }
+            }
+            assertTrue(winterCallIndex >= 0, "Winter must be selectable by King's Madness within 20 calls");
+
+            for (int i = 0; i < winterCallIndex; i++) {
+                try { guild.invoke("x"); } catch (Exception ignored) {}
+            }
+
+            // Winter never throws, so call must succeed
+            assertDoesNotThrow(() -> guild.invoke("x"),
+                    "winter selected by madness must not throw");
+
+            List<CalamityLedger.Entry> winterEntries = handle.ledger().entries().stream()
+                    .filter(e -> e.calamity() == Calamity.WINTER_IS_COMING).toList();
+            assertTrue(winterEntries.stream().anyMatch(
+                    e -> e.outcome() == CalamityLedger.Outcome.RAMPED),
+                    "Winter RAMPED entry must be in ledger when selected by King's Madness; entries: "
+                            + winterEntries);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 
@@ -316,6 +407,7 @@ class KingsMadnessIntegrationTest {
         keys.add(CalamitySettings.WINTER_DELAY_MILLIS_PROPERTY);
         keys.add(DragonAttack.PROBABILITY_PROPERTY);
         keys.add(CalamitySettings.PLAGUE_PROBABILITY_PROPERTY);
+        keys.add(CalamitySettings.PLAGUE_DELAY_MILLIS_PROPERTY);
         keys.add(CalamitySettings.PEASANT_REBELLION_PROBABILITY_PROPERTY);
         keys.add(CalamitySettings.BANDIT_RAID_PROBABILITY_PROPERTY);
         keys.add(CalamitySettings.FAMINE_CAPACITY_PROPERTY);

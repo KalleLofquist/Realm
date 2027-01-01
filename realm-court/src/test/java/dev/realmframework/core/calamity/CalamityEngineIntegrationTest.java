@@ -12,6 +12,10 @@ import dev.realmframework.core.RealmHandle;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.core.diagnostics.RealmDiagnostic;
 import dev.realmframework.core.diagnostics.Severity;
+import dev.realmframework.core.di.Container;
+import dev.realmframework.core.internal.RealmRuntime;
+import dev.realmframework.core.di.Container;
+import dev.realmframework.core.internal.RealmRuntime;
 import dev.realmframework.fixtures.m4calamityledger.LedgerFixtureGuild;
 import dev.realmframework.fixtures.m4calamityledger.LedgerFixtureKingdom;
 import dev.realmframework.test.MutableClock;
@@ -326,6 +330,30 @@ class CalamityEngineIntegrationTest {
                 DiagnosticCodes.CFG_INVALID_CALAMITY_SETTING);
         assertBootFailure(DragonAttack.PROBABILITY_PROPERTY, "2.0",
                 DiagnosticCodes.CFG_INVALID_PROBABILITY);
+    }
+
+    @Test
+    void calamityLedgerIsProvidedBeanExcludedFromContainerViews() {
+        System.setProperty(DragonAttack.PROBABILITY_PROPERTY, "0.0");
+
+        try (RealmHandle handle = boot(42L)) {
+            Container container = ((RealmRuntime) handle).container();
+            CalamityLedger ledger = handle.ledger();
+
+            // Provided bean is reachable via handle.ledger() and handle.bean(CalamityLedger.class).
+            assertSame(ledger, handle.bean(CalamityLedger.class),
+                    "handle.bean(CalamityLedger.class) must return the ledger");
+            assertSame(ledger, container.get(CalamityLedger.class),
+                    "container.get(CalamityLedger.class) must return the ledger");
+
+            // Provided beans are excluded from all container views.
+            assertTrue(container.beanTypes().stream().noneMatch(t -> t == CalamityLedger.class),
+                    "CalamityLedger must not appear in beanTypes(): " + container.beanTypes());
+            assertTrue(container.definitions().stream().noneMatch(d -> d.type() == CalamityLedger.class),
+                    "CalamityLedger must not appear in definitions(): " + container.definitions());
+            assertTrue(container.beans().stream().noneMatch(b -> b.type() == CalamityLedger.class),
+                    "CalamityLedger must not appear in beans(): " + container.beans());
+        }
     }
 
     private static void assertBootFailure(String key, String value, String expectedCode) {
