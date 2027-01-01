@@ -40,6 +40,14 @@ import java.util.Set;
  * <p>Null semantics: {@code @NotBlank}, {@code @Min}, {@code @Max} and {@code @Size} accept a
  * {@code null} value and a {@code null} nested object is not descended into. Add {@link Required}
  * to reject {@code null}.
+ *
+ * <p>Nested traversal covers concrete classes and records declared as parameter, field, collection
+ * element, map value or array element types (up to {@link #MAX_DEPTH} levels, with cycle
+ * protection). Fields declared as interfaces, abstract classes or type variables are not descended
+ * into because their dynamic type is unknown at boot; concrete nested classes with a common
+ * interface must be declared as that concrete type (or the constraints placed on the field itself).
+ * For POJOs, constraint annotations may be placed on the field, its getter, or both; a field
+ * annotation takes precedence over the same constraint kind on the getter.
  */
 public final class ValidationPlan {
 
@@ -226,7 +234,8 @@ public final class ValidationPlan {
                     }
                 } else if (map) {
                     for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
-                        elementNested.validate(entry.getValue(), path + "[" + entry.getKey() + "]", depth + 1,
+                        elementNested.validate(entry.getValue(),
+                                path + "[" + renderMapKey(entry.getKey()) + "]", depth + 1,
                                 visiting, violations);
                     }
                 } else {
@@ -239,6 +248,20 @@ public final class ValidationPlan {
             } finally {
                 visiting.remove(value);
             }
+        }
+
+        /** Keeps echoed map keys short and free of control characters in violation messages. */
+        private static String renderMapKey(Object key) {
+            String text = String.valueOf(key);
+            StringBuilder safe = new StringBuilder(Math.min(text.length(), 64));
+            for (int i = 0; i < text.length() && safe.length() < 64; i++) {
+                char c = text.charAt(i);
+                safe.append(Character.isISOControl(c) ? '?' : c);
+            }
+            if (text.length() > 64) {
+                safe.append("...");
+            }
+            return safe.toString();
         }
     }
 
@@ -527,11 +550,9 @@ public final class ValidationPlan {
                         continue;
                     }
                     Annotation[] annotations = field.getAnnotations();
-                    if (!hasConstraint(annotations)) {
-                        Method getter = findGetter(type, field.getName());
-                        if (getter != null && hasConstraint(getter.getAnnotations())) {
-                            annotations = getter.getAnnotations();
-                        }
+                    Method getter = findGetter(type, field.getName());
+                    if (getter != null) {
+                        annotations = mergeConstraints(annotations, getter.getAnnotations());
                     }
                     String location = "field '" + field.getName() + "' of " + type.getName();
                     List<Rule> rules = compileRules(annotations, field.getType(), location);
@@ -571,13 +592,35 @@ public final class ValidationPlan {
             return null;
         }
 
-        private static boolean hasConstraint(Annotation[] annotations) {
+        /**
+         * Combines field constraints with getter constraints: when both declare the same constraint
+         * kind, the field annotation wins; constraints declared only on either side are kept.
+         */
+        private static Annotation[] mergeConstraints(Annotation[] fieldAnnotations,
+                                                     Annotation[] getterAnnotations) {
+            List<Annotation> merged = new ArrayList<>();
+            for (Annotation annotation : fieldAnnotations) {
+                merged.add(annotation);
+            }
+            for (Annotation annotation : getterAnnotations) {
+                if (isConstraint(annotation) && !hasConstraintKind(fieldAnnotations, annotation)) {
+                    merged.add(annotation);
+                }
+            }
+            return merged.toArray(new Annotation[0]);
+        }
+
+        private static boolean isConstraint(Annotation annotation) {
+            return annotation instanceof Required
+                    || annotation instanceof NotBlank
+                    || annotation instanceof Min
+                    || annotation instanceof Max
+                    || annotation instanceof Size;
+        }
+
+        private static boolean hasConstraintKind(Annotation[] annotations, Annotation candidate) {
             for (Annotation annotation : annotations) {
-                if (annotation instanceof Required
-                        || annotation instanceof NotBlank
-                        || annotation instanceof Min
-                        || annotation instanceof Max
-                        || annotation instanceof Size) {
+                if (annotation.annotationType() == candidate.annotationType()) {
                     return true;
                 }
             }

@@ -31,10 +31,12 @@ import java.util.function.Supplier;
  * <p><strong>Calamities win:</strong> when a guard already obtained a calamity response from
  * {@link GuardContext#proceed()} (a response carrying {@code X-Realm-Calamity}), no guard failure
  * may mask it — a dispute thrown by the guard, an unexpected exception, a {@link RealmDispute} or
- * even an {@link Error} is suppressed and the calamity response is returned instead. Every
- * suppressed failure except an {@link HttpRoyalDispute} (a deliberate short-circuit attempt) is
- * reported to the caller's failure sink (see {@link #execute(GuardRequest, Supplier, Consumer)}) so
- * the realm can emit a diagnostic about the misbehaving guard.
+ * even an {@link Error} is suppressed and the calamity response is returned instead, even if the
+ * guard replaced or decorated the response before failing. The calamity response is captured at
+ * {@code proceed()} time, so a guard cannot forge or erase calamity precedence by adding or
+ * replacing headers. Every suppressed failure (including an {@link HttpRoyalDispute}) is
+ * reported to the caller's failure sink (see {@link #execute(GuardRequest, Supplier, Consumer)})
+ * so the realm can emit a diagnostic about the misbehaving guard.
  */
 public final class GuardRegistry {
 
@@ -100,9 +102,10 @@ public final class GuardRegistry {
      * that had to be suppressed because a calamity response was already produced.
      *
      * <p>When a guard already obtained a response carrying {@code X-Realm-Calamity} from
-     * {@link GuardContext#proceed()} and then fails (a {@code RealmDispute}, an unexpected
-     * exception or an {@link Error}), the calamity response wins and the failure's diagnostic is
-     * handed to {@code suppressedFailures} instead of being thrown.
+     * {@link GuardContext#proceed()} and then fails (an {@code HttpRoyalDispute}, a
+     * {@code RealmDispute}, an unexpected exception or an {@link Error}), the calamity response
+     * wins and the failure's diagnostic is handed to {@code suppressedFailures} instead of being
+     * thrown.
      *
      * @param suppressedFailures receives the diagnostic of every guard failure that was suppressed
      *                           by a calamity response; the response itself is never affected
@@ -141,19 +144,16 @@ public final class GuardRegistry {
     }
 
     /**
-     * Decides the outcome when a guard fails. A calamity response the guard already obtained from
-     * {@code proceed()} always wins: the failure is reported to {@code suppressedFailures} (except
-     * for an {@link HttpRoyalDispute}, which is a deliberate short-circuit attempt) and the
-     * calamity response is handed on. Without a calamity response the failure behaves exactly as
-     * before.
+     * Decides the outcome when a guard fails. A calamity response the guard obtained from
+     * {@code proceed()} (captured at proceed time, regardless of later decoration or replacement)
+     * always wins: the failure is reported to {@code suppressedFailures} and the calamity
+     * response is handed on. Without a calamity response the failure behaves exactly as before.
      */
     private GuardResponse fail(RegisteredGuard guard, GuardContext context, Throwable cause,
                                Consumer<RealmDiagnostic> suppressedFailures) {
-        GuardResponse calamity = calamityResponse(context);
+        GuardResponse calamity = context.calamityResponse();
         if (calamity != null) {
-            if (!(cause instanceof HttpRoyalDispute)) {
-                suppressedFailures.accept(failureDiagnostic(guard, cause));
-            }
+            suppressedFailures.accept(failureDiagnostic(guard, cause));
             return calamity;
         }
         if (cause instanceof HttpRoyalDispute dispute) {
@@ -168,17 +168,11 @@ public final class GuardRegistry {
         throw unexpectedFailure(guard, cause);
     }
 
-    /** The response obtained from {@code proceed()} when it is a calamity response, else null. */
-    private static GuardResponse calamityResponse(GuardContext context) {
-        GuardResponse response = context.response();
-        return response != null && response.hasHeader(GuardContext.CALAMITY_HEADER) ? response : null;
-    }
-
     private static RealmDiagnostic failureDiagnostic(RegisteredGuard guard, Throwable cause) {
         if (cause instanceof RealmDispute dispute) {
             return dispute.diagnostic();
         }
-        return unexpectedFailure(guard, cause).diagnostic();
+        return unexpectedDiagnostic(guard, cause);
     }
 
     private static RealmDispute misconfigured(RegisteredGuard guard) {
@@ -197,8 +191,12 @@ public final class GuardRegistry {
     }
 
     private static RealmDispute unexpectedFailure(RegisteredGuard guard, Throwable cause) {
+        return new RealmDispute(unexpectedDiagnostic(guard, cause), cause);
+    }
+
+    private static RealmDiagnostic unexpectedDiagnostic(RegisteredGuard guard, Throwable cause) {
         String described = GuardMethodScan.describe(guard.method());
-        return new RealmDispute(new RealmDiagnostic(
+        return new RealmDiagnostic(
                 DiagnosticCodes.HTTP_INTERNAL_ERROR,
                 Severity.ERROR,
                 "Royal Guard method " + described + " on Guild " + guard.guildType().getName()
@@ -206,6 +204,6 @@ public final class GuardRegistry {
                 "A Royal Guard stumbled while keeping its watch over the Royal Court.",
                 "Inspect the diagnostic cause; a @RoyalGuard method should short-circuit with "
                         + "context.abort(status, code, message) or HttpRoyalDispute instead of throwing "
-                        + "unexpected exceptions."), cause);
+                        + "unexpected exceptions.");
     }
 }

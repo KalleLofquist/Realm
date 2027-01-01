@@ -17,7 +17,8 @@ import java.util.function.Supplier;
  * {@link HttpRoyalDispute} directly). The Royal Court maps the dispute to a JSON error body
  * {@code {"code":"...","message":"..."}} with the given status and the {@code X-Realm-Seed}
  * header. A calamity response already produced by {@code proceed()} (a response carrying the
- * {@code X-Realm-Calamity} header) always wins over a guard's dispute.
+ * {@code X-Realm-Calamity} header) always wins over a guard's dispute or failure, even if the
+ * guard later decorates or replaces the response.
  *
  * <p>Returning from a guard without calling {@link #proceed()} or aborting, or throwing an
  * unexpected exception, is treated as a guard failure: the realm emits a {@code REALM-HTTP-004}
@@ -31,6 +32,7 @@ public final class GuardContext {
     private final GuardRequest request;
     private final Supplier<GuardResponse> next;
     private GuardResponse response;
+    private GuardResponse calamityResponse;
     private boolean proceeded;
 
     GuardContext(GuardRequest request, Supplier<GuardResponse> next) {
@@ -61,7 +63,20 @@ public final class GuardContext {
         }
         proceeded = true;
         response = Objects.requireNonNull(next.get(), "downstream GuardResponse");
+        if (response.hasHeader(CALAMITY_HEADER)) {
+            calamityResponse = response;
+        }
         return response;
+    }
+
+    /**
+     * The calamity response obtained from {@link #proceed()} (a response carrying the
+     * {@code X-Realm-Calamity} header), remembered even if the guard later replaces or decorates
+     * the current response. Returns {@code null} when {@code proceed()} has not produced a
+     * calamity response.
+     */
+    GuardResponse calamityResponse() {
+        return calamityResponse;
     }
 
     /**
@@ -111,10 +126,12 @@ public final class GuardContext {
      * message. This method always throws an {@link HttpRoyalDispute}; code after the call does not
      * run. The Royal Court maps it to a JSON error body with the {@code X-Realm-Seed} header.
      *
-     * @throws HttpRoyalDispute always
+     * @throws HttpRoyalDispute      always
      * @throws IllegalArgumentException when the status is not a 4xx or 5xx code
+     * @throws NullPointerException  when {@code code} or {@code message} is {@code null}
      */
     public GuardResponse abort(int status, String code, String message) {
+        Objects.requireNonNull(message, "message");
         throw new HttpRoyalDispute(status, code, message);
     }
 }

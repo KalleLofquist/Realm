@@ -43,6 +43,8 @@ public final class HttpDispatcher implements HttpRequestHandler {
     private static final String JSON_CONTENT_TYPE = "application/json; charset=utf-8";
     private static final String HEALTH_PATH = "/realm/health";
     private static final String METRICS_PATH = "/realm/metrics";
+    private static final String[] HEALTH_SEGMENTS = {"realm", "health"};
+    private static final String[] METRICS_SEGMENTS = {"realm", "metrics"};
     /** Maximum request body size accepted; the transport reads this same limit. */
     static final int MAX_BODY = 1024 * 1024;
 
@@ -188,31 +190,36 @@ public final class HttpDispatcher implements HttpRequestHandler {
 
     /**
      * Serves the reserved built-in framework endpoints before user route matching, bypassing user
-     * guards, request validation and calamity interception. Returns {@code null} when the request
-     * is not for an enabled built-in endpoint, so normal routing applies.
+     * guards, request validation and calamity interception. The path is matched with the Router's
+     * percent-decoding rules, so an encoded path such as {@code /realm/%68ealth} still selects the
+     * built-in endpoint and is recorded under the canonical route label ({@code GET /realm/health}).
+     * Returns {@code null} when the request is not for an enabled built-in endpoint, so normal
+     * routing applies.
      */
     private Handled dispatchBuiltIn(HttpRequest request, Map<String, String> headers) {
-        String path = request.path();
-        boolean health = HEALTH_PATH.equals(path);
-        if (!health && !METRICS_PATH.equals(path)) {
+        String rawPath = request.path();
+        boolean health = matchesBuiltInPath(rawPath, HEALTH_SEGMENTS);
+        boolean metrics = !health && matchesBuiltInPath(rawPath, METRICS_SEGMENTS);
+        if (!health && !metrics) {
             return null;
         }
+        String canonicalPath = health ? HEALTH_PATH : METRICS_PATH;
         if (health) {
             if (!settings.healthEnabled()) {
                 return null;
             }
             if (!isGet(request.method())) {
-                return builtInMethodNotAllowed(request, path, headers);
+                return builtInMethodNotAllowed(request, canonicalPath, headers);
             }
-            return new Handled(healthResponse(headers), builtInRouteLabel(request.method(), path));
+            return new Handled(healthResponse(headers), builtInRouteLabel(request.method(), canonicalPath));
         }
         if (!settings.metricsEnabled()) {
             return null;
         }
         if (!isGet(request.method())) {
-            return builtInMethodNotAllowed(request, path, headers);
+            return builtInMethodNotAllowed(request, canonicalPath, headers);
         }
-        return new Handled(metricsResponse(headers), builtInRouteLabel(request.method(), path));
+        return new Handled(metricsResponse(headers), builtInRouteLabel(request.method(), canonicalPath));
     }
 
     private Handled builtInMethodNotAllowed(HttpRequest request, String path, Map<String, String> headers) {
@@ -220,6 +227,48 @@ public final class HttpDispatcher implements HttpRequestHandler {
         return new Handled(error(405, DiagnosticCodes.HTTP_METHOD_NOT_ALLOWED,
                 "The royal endpoint at " + path + " does not permit " + request.method() + ".", headers),
                 builtInRouteLabel(request.method(), path));
+    }
+
+    /**
+     * Matches the request path against a built-in endpoint using the Router's rules: the path is
+     * split on {@code '/'} as received and each segment is percent-decoded as UTF-8, so
+     * {@code /realm/%68ealth} selects {@code /realm/health} while an encoded slash
+     * ({@code /realm%2Fhealth}) stays one segment and does not match. Malformed percent-encoding
+     * does not match (normal routing then reports the 400).
+     */
+    private static boolean matchesBuiltInPath(String rawPath, String[] expectedSegments) {
+        if (rawPath == null || rawPath.isEmpty() || rawPath.charAt(0) != '/') {
+            return false;
+        }
+        int query = rawPath.indexOf('?');
+        String path = query >= 0 ? rawPath.substring(0, query) : rawPath;
+        if (path.equals("/")) {
+            return expectedSegments.length == 0;
+        }
+        String[] rawSegments = path.substring(1).split("/", -1);
+        if (rawSegments.length != expectedSegments.length) {
+            return false;
+        }
+        for (int i = 0; i < rawSegments.length; i++) {
+            String decoded;
+            try {
+                decoded = decodePathSegment(rawSegments[i]);
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+            if (!expectedSegments[i].equals(decoded)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Percent-decodes one path segment as UTF-8, keeping {@code '+'} a literal plus. */
+    private static String decodePathSegment(String segment) {
+        if (segment.indexOf('%') < 0) {
+            return segment;
+        }
+        return URLDecoder.decode(segment.replace("+", "%2B"), StandardCharsets.UTF_8);
     }
 
     private static boolean isGet(String method) {
@@ -237,8 +286,9 @@ public final class HttpDispatcher implements HttpRequestHandler {
         try {
             body = mapper.writeValueAsBytes(new HealthBody("UP", kingdomName, seed));
         } catch (JsonProcessingException e) {
-            body = ("{\"status\":\"UP\",\"kingdom\":\"\",\"seed\":" + seed + "}")
-                    .getBytes(StandardCharsets.UTF_8);
+            // Serializing a three-field record should never fail; surface it as an internal error
+            // (500 REALM-HTTP-004 with X-Realm-Seed) rather than a misleading body.
+            throw new IllegalStateException("The Royal Court could not inscribe the health report.", e);
         }
         return new HttpResponse(200, headers, body);
     }
@@ -250,9 +300,8 @@ public final class HttpDispatcher implements HttpRequestHandler {
             // Snapshot before the dispatcher records this metrics request itself.
             body = mapper.writeValueAsBytes(metrics.snapshot());
         } catch (JsonProcessingException e) {
-            body = ("{\"code\":\"" + DiagnosticCodes.HTTP_INTERNAL_ERROR
-                    + "\",\"message\":\"The Royal Court could not inscribe the metrics.\"}")
-                    .getBytes(StandardCharsets.UTF_8);
+            // Never answer 200 with an error body: fall through to the internal error mapping.
+            throw new IllegalStateException("The Royal Court could not inscribe the metrics.", e);
         }
         return new HttpResponse(200, headers, body);
     }

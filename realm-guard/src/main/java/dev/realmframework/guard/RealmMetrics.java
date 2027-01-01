@@ -3,15 +3,12 @@ package dev.realmframework.guard;
 import dev.realmframework.core.CalamityLedger;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.LongAdder;
 
 /**
  * Thread-safe in-memory request metrics collector with a snapshot of the realm's calamity ledger.
@@ -27,10 +24,12 @@ import java.util.concurrent.atomic.LongAdder;
  *       never used as labels, so cardinality stays bounded by the registered route patterns.</li>
  * </ul>
  *
- * <p>Counters live in a {@link ConcurrentHashMap} of {@link LongAdder}s; {@link #snapshot()}
- * returns immutable records with sorted, unmodifiable maps. The calamity section is computed at
- * snapshot time from the realm's {@link CalamityLedger} ({@link CalamityLedger#entries()} and
- * {@link CalamityLedger#overflowCount()}) using stable enum names as keys.
+ * <p>Recording and snapshotting share one lock, so every snapshot is internally consistent:
+ * {@code total} always equals the sum of {@code byMethod}, {@code byStatus} and {@code byRoute}.
+ * {@link #snapshot()} returns immutable records with sorted, unmodifiable maps. The calamity
+ * section is computed at snapshot time from the realm's {@link CalamityLedger}
+ * ({@link CalamityLedger#entries()} and {@link CalamityLedger#overflowCount()}) using stable enum
+ * names as keys.
  */
 public final class RealmMetrics {
 
@@ -60,10 +59,11 @@ public final class RealmMetrics {
     }
 
     private final CalamityLedger ledger;
-    private final AtomicLong total = new AtomicLong();
-    private final ConcurrentMap<String, LongAdder> byMethod = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, LongAdder> byStatus = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, LongAdder> byRoute = new ConcurrentHashMap<>();
+    private final Object lock = new Object();
+    private long total;
+    private final Map<String, Long> byMethod = new HashMap<>();
+    private final Map<String, Long> byStatus = new HashMap<>();
+    private final Map<String, Long> byRoute = new HashMap<>();
 
     /**
      * Creates a collector backed by the given calamity ledger.
@@ -87,10 +87,12 @@ public final class RealmMetrics {
         String methodKey = normalizeMethod(method);
         String routeKey = route == null || route.isBlank() ? UNMATCHED_ROUTE : route;
         String statusKey = Integer.toString(status);
-        total.incrementAndGet();
-        increment(byMethod, methodKey);
-        increment(byStatus, statusKey);
-        increment(byRoute, routeKey);
+        synchronized (lock) {
+            total++;
+            increment(byMethod, methodKey);
+            increment(byStatus, statusKey);
+            increment(byRoute, routeKey);
+        }
     }
 
     /**
@@ -102,38 +104,32 @@ public final class RealmMetrics {
     }
 
     private RequestMetrics requestSnapshot() {
-        return new RequestMetrics(
-                total.get(),
-                frozen(byMethod),
-                frozen(byStatus),
-                frozen(byRoute));
+        synchronized (lock) {
+            return new RequestMetrics(
+                    total,
+                    Collections.unmodifiableMap(new TreeMap<>(byMethod)),
+                    Collections.unmodifiableMap(new TreeMap<>(byStatus)),
+                    Collections.unmodifiableMap(new TreeMap<>(byRoute)));
+        }
     }
 
     private CalamityMetrics calamitySnapshot() {
         List<CalamityLedger.Entry> entries = ledger.entries();
-        Map<String, LongAdder> calamityCounts = new TreeMap<>();
-        Map<String, LongAdder> outcomeCounts = new TreeMap<>();
+        Map<String, Long> calamityCounts = new TreeMap<>();
+        Map<String, Long> outcomeCounts = new TreeMap<>();
         for (CalamityLedger.Entry entry : entries) {
-            calamityCounts.computeIfAbsent(entry.calamity().name(), ignored -> new LongAdder()).increment();
-            outcomeCounts.computeIfAbsent(entry.outcome().name(), ignored -> new LongAdder()).increment();
+            calamityCounts.merge(entry.calamity().name(), 1L, Long::sum);
+            outcomeCounts.merge(entry.outcome().name(), 1L, Long::sum);
         }
         return new CalamityMetrics(
                 entries.size(),
                 ledger.overflowCount(),
-                frozen(calamityCounts),
-                frozen(outcomeCounts));
+                Collections.unmodifiableMap(calamityCounts),
+                Collections.unmodifiableMap(outcomeCounts));
     }
 
-    private static void increment(ConcurrentMap<String, LongAdder> counts, String key) {
-        counts.computeIfAbsent(key, ignored -> new LongAdder()).increment();
-    }
-
-    private static Map<String, Long> frozen(Map<String, LongAdder> counts) {
-        Map<String, Long> sorted = new TreeMap<>();
-        for (Map.Entry<String, LongAdder> entry : counts.entrySet()) {
-            sorted.put(entry.getKey(), entry.getValue().sum());
-        }
-        return Collections.unmodifiableMap(sorted);
+    private static void increment(Map<String, Long> counts, String key) {
+        counts.merge(key, 1L, Long::sum);
     }
 
     private static String normalizeMethod(String method) {

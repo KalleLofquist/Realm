@@ -77,6 +77,33 @@ class GuardContextTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> context.abort(200, "REALM-GATE-200", "Not an error status."));
+        assertThrows(NullPointerException.class,
+                () -> context.abort(400, "REALM-GATE-400", null));
+    }
+
+    @Test
+    void calamityResponseIsRememberedAfterProceedEvenIfResponseIsReplaced() {
+        GuardResponse calamity = new GuardResponse(503,
+                Map.of("X-Realm-Calamity", "DRAGON_ATTACK"), new byte[0]);
+        GuardContext context = new GuardContext(request(), () -> calamity);
+
+        assertNull(context.calamityResponse(), "no calamity before proceed");
+
+        context.proceed();
+        assertSame(calamity, context.calamityResponse(), "calamity captured at proceed time");
+
+        GuardResponse replacement = new GuardResponse(200, Map.of(), new byte[0]);
+        context.setResponse(replacement);
+        assertSame(calamity, context.calamityResponse(),
+                "calamity response must survive setResponse() — it was captured at proceed time");
+        assertSame(replacement, context.response());
+    }
+
+    @Test
+    void calamityResponseIsNullForNonCalamityDownstream() {
+        GuardContext context = new GuardContext(request(), GuardContextTest::ok);
+        context.proceed();
+        assertNull(context.calamityResponse(), "non-calamity downstream must not set calamityResponse");
     }
 
     private static GuardRequest request() {

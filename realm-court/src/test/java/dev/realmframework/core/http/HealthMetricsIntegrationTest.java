@@ -268,6 +268,26 @@ class HealthMetricsIntegrationTest {
     }
 
     @Test
+    void percentEncodedBuiltInPathSelectsBuiltInEndpoint() throws Exception {
+        // The built-in path matching percent-decodes segments, so /realm/%68ealth (where %68='h')
+        // selects the health endpoint just like /realm/health, and is recorded under the canonical
+        // route label GET /realm/health.
+        try (RealmHandle handle = boot(MetricsBasicKingdom.class)) {
+            int port = handle.port();
+
+            HttpResponse<String> health = get(port, "/realm/%68ealth");
+            assertEquals(200, health.statusCode(), health.body());
+            assertEquals("UP", mapper.readTree(health.body()).get("status").asText());
+
+            HttpResponse<String> metrics = get(port, "/realm/metrics");
+            assertMetricsResponse(metrics);
+            JsonNode requests = mapper.readTree(metrics.body()).get("requests");
+            assertEquals(1, requests.get("byRoute").get("GET /realm/health").asLong(),
+                    "the encoded path must be recorded under the canonical route label");
+        }
+    }
+
+    @Test
     void oversizedBodyStillReturns413BeforeTheBuiltInEndpoint() throws Exception {
         try (RealmHandle handle = boot(MetricsBasicKingdom.class)) {
             byte[] oversized = new byte[1024 * 1024 + 1];

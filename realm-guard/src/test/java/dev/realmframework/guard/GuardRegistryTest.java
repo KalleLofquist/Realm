@@ -393,6 +393,38 @@ class GuardRegistryTest {
     }
 
     @Test
+    void httpRoyalDisputeThrownAfterProceedIsReportedToFailureSinkWhenCalamityWins() {
+        GuardRegistry registry = registry(CalamityMaskGuardGuild.class);
+        List<RealmDiagnostic> suppressed = new ArrayList<>();
+
+        GuardResponse response = registry.execute(request(), GuardRegistryTest::calamityResponse,
+                suppressed::add);
+
+        assertCalamityWins(response);
+        assertEquals(1, suppressed.size(),
+                "HttpRoyalDispute thrown after proceed must be reported to the failure sink");
+        RealmDiagnostic diagnostic = suppressed.get(0);
+        assertEquals(DiagnosticCodes.HTTP_INTERNAL_ERROR, diagnostic.code());
+        assertTrue(diagnostic.technical().contains("HttpRoyalDispute"), diagnostic.technical());
+        assertTrue(diagnostic.technical().contains("CalamityMaskGuardGuild"), diagnostic.technical());
+    }
+
+    @Test
+    void calamityCaptureSurvivesResponseReplacementByGuard() {
+        // A guard that calls proceed() (obtaining a calamity response), then throws — the
+        // calamity is captured at proceed() time so replacing headers later cannot erase it.
+        // CalamityMaskGuardGuild calls proceed() then throws HttpRoyalDispute, which now also
+        // gets reported. Verify the original 503 calamity body is returned unchanged.
+        GuardRegistry registry = registry(CalamityMaskGuardGuild.class);
+        List<RealmDiagnostic> sink = new ArrayList<>();
+
+        GuardResponse result = registry.execute(request(), GuardRegistryTest::calamityResponse, sink::add);
+
+        assertCalamityWins(result);
+        assertEquals(1, sink.size(), "the HttpRoyalDispute must be emitted to the sink");
+    }
+
+    @Test
     void calamityResponseWinsOverAGuardFailureWithoutAnyFailureSink() {
         GuardRegistry registry = registry(ExplodingAfterProceedGuardGuild.class);
 

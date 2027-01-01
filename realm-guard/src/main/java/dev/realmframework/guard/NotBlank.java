@@ -6,9 +6,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Requires the annotated {@link CharSequence} value to be non-null and not blank. A {@code null}
- * value is allowed unless {@link Required} is also present. Applying this constraint to a
- * non-{@link CharSequence} type fails boot with {@code REALM-GUARD-003}.
+ * Requires the annotated {@link CharSequence} value, when present and non-null, not to be blank.
+ * A {@code null} value is accepted; add {@link Required} to reject {@code null}. Applying this
+ * constraint to a non-{@link CharSequence} type fails boot with {@code REALM-GUARD-003}.
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.PARAMETER, ElementType.FIELD, ElementType.RECORD_COMPONENT, ElementType.METHOD})
