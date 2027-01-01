@@ -114,7 +114,7 @@ $env:JAVA_TOOL_OPTIONS = "-Drealm.calamities.dragon-attack.probability=1.0"  # a
 ### The plague, the peasant rebellion and the famine
 
 Each calamity runs as its own link in the fixed interception chain
-**Famine → Plague → Dragon Attack → Peasant Rebellion → the real Guild method**. A link only makes a
+**Bandit incoming edge guard → King's Madness → Winter Is Coming → Famine → Plague → Dragon Attack → Peasant Rebellion → Bandit outgoing → the real Guild method**. A link only makes a
 decision when its calamity is declared by the resolved `@UnderSiege` annotation (a method-level
 `@UnderSiege` replaces the class-level one for that method); otherwise it passes straight
 through without touching counters or the ledger. Every covered decision — hit or miss —
@@ -815,7 +815,7 @@ AGENTS.md                      guide for agents working in this repo
 LICENSE                        Apache License 2.0
 CONTRIBUTING.md                how to build, test and contribute
 realm-core/                    DI · config · scan · diagnostics · calamity contracts
-realm-calamities/              calamity engine · ledger · dragon, plague, peasant rebellion, famine, bandit raid
+realm-calamities/              calamity engine · ledger · all seven calamities (dragon, plague, peasant rebellion, famine, bandit raid, winter is coming, king's madness)
 realm-guilds/                  Royal Archives · Town Crier · Royal Calendar
 realm-court/                   HTTP transport · routing · codec · error mapping
 realm-test/                    JUnit 5 harness (@RealmTest, MutableClock)
@@ -825,8 +825,9 @@ docs/adr/0001-interception-seam.md  why ByteBuddy delegate-to-instance, and its 
 .github/                       CI workflow and issue templates
 ```
 
-Dependency direction: `realm-court → realm-guilds → realm-core`. `examples` and
-`realm-test` depend on `realm-court` and receive `realm-guilds` transitively.
+Dependency direction: `realm-court → realm-calamities → realm-core` and
+`realm-court → realm-guilds → realm-core`. `examples` and `realm-test` depend on
+`realm-court` and receive `realm-guilds` and `realm-calamities` transitively.
 
 Key packages in `realm-core`:
 

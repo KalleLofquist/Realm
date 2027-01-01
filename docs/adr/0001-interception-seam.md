@@ -166,3 +166,47 @@ calamity engine overrides it to include bandit-edge dependency targets.
   never exceed the cap.
 - `HttpIntegrationTest` — end-to-end boot on port 0, HTTP route, dragon → 503, clean
   shutdown with no leaked non-daemon threads.
+
+## M4 update — The Calamities
+
+The following changes were introduced in M4 ("The Calamities") without altering any of
+the decisions above.
+
+### Bandit Raid and `requiresInterception`
+
+A Guild that is the **target** of a Bandit Raid dependency edge (i.e. it is injected into
+a Guild that declares `Calamity.BANDIT_RAID`) is now proxied even when it has no
+`@UnderSiege` annotation of its own. The seam for this is
+`InterceptionFactory.requiresInterception(Class<?>)`: the default implementation delegates
+to `@UnderSiege` inspection; the calamity engine overrides it to also return `true` for
+any class identified as a bandit-edge dependency target at boot. The incoming edge guard
+sits outermost on the dependency proxy so it can fail the call when the edge is cut.
+
+If such a dependency is unproxyable (final/non-public class, no public constructor, or a
+non-overridable method) the engine emits `REALM-CAL-001` and startup continues with the
+unwrapped instance; the consumer's outgoing bandit interceptor still records `EDGE_CUT`
+but the call to the dependency is not blocked.
+
+### Multi-link chain composition
+
+M4 introduces a **multi-link chain** per proxied bean instance. The fixed link order is:
+
+```
+BanditIncomingEdgeGuard → KingsMadness → WinterIscoming → Famine → Plague
+    → DragonAttack → PeasantRebellion → BanditOutgoing → Terminal
+```
+
+Each link consults `UnderSiegeInspector.covers(method, calamity)` (or its own equivalent
+condition, e.g. "is this bean a bandit-edge target?") and passes straight through without
+touching counters or the ledger when the calamity does not apply to the resolved method.
+This keeps per-calamity call indices independent: the dragon's indices are unaffected by
+plague, peasant rebellion, or any other calamity declared on the same Guild.
+
+King's Madness sits after the Bandit incoming guard and before Winter. On a hit it
+delegates to the selected calamity's own interceptor with a Terminal continuation, so the
+selected calamity makes its own decision, records its own ledger entry and throws its own
+exception if it fires.
+
+### Self-invocation (unchanged)
+
+Self-invocation still bypasses interception. This limitation is documented and accepted.

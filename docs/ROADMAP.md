@@ -163,12 +163,12 @@ Shipped:
 - Diagnostics: `REALM-EVT-001/002` (listener validation/failure) and
   `REALM-JOB-001/002` (job validation/failure).
 
-### M4 — The Calamities
+### M4 — The Calamities ✅
 The chaos engine: all seven calamities, per-guild and per-method targeting via
 `@UnderSiege`, severity scaling, seeded reproducibility, safety rails, and the calamity
 ledger.
 
-In progress:
+Shipped:
 - `realm-calamities` module with the calamity engine, boot-time settings resolution
   (`REALM-CFG-006`, dragon probability property keeps `REALM-CFG-002`), global kill switch,
   severity scaling and the bounded thread-safe ledger (`RealmHandle.ledger()`).

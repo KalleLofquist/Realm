@@ -43,17 +43,17 @@ the internals.
   scans all test-source `@Kingdom` classes and fails if any two share a package prefix.
   Every new test fixture `@Kingdom` must be in its own unique leaf package.
 
-## Project shape (M3 complete)
+## Project shape (M4 complete)
 
-- M3 ("The Guilds") is complete; later milestones replace or extend the internals.
-  The active modules are `realm-core`, `realm-guilds`, `realm-court`, `realm-test` and
-  `examples/kingdom-treasury`. The module split (`realm-calamities`, ...) lands with the
-  milestones that own those pieces.
+- M4 ("The Calamities") is complete; later milestones replace or extend the internals.
+  The active modules are `realm-core`, `realm-calamities`, `realm-guilds`, `realm-court`,
+  `realm-test` and `examples/kingdom-treasury`.
 - Public API annotations/types: `@Kingdom`, `@Guild`, `@RoyalDecree`, `@UnderSiege`,
   `@Qualifier`, `Scope`, `@OnCoronation`, `@OnAbdication`, `Calamity`, `Banner`,
   `HttpMethod`, `Realm`, `RealmHandle`, `RealmDispute`, `DragonAttackException`,
+  `PeasantRebellionException`, `FamineException`, `BanditRaidException`,
   `Interception`, `Invocation`, `Edicts`, `TownCrier`, `@OnProclamation`, `RoyalCalendar`,
-  `@CalendarJob`, `RoyalArchive`, `InMemoryArchive`.
+  `@CalendarJob`, `RoyalArchive`, `InMemoryArchive`, `CalamityLedger`.
 - Keep the medieval vocabulary in names, diagnostics and messages; technical names in
   `technical()` fields and cause lines.
 
@@ -161,7 +161,7 @@ the internals.
 - `MutableClock` is a final `java.time.Clock` subclass; `withZone` returns a view sharing
   the same `AtomicReference<Instant>` — mutations on either side are immediately visible.
 - Test parameters: `RealmHandle`, `Clock`/`MutableClock` (same instance), `Edicts`,
-  `TownCrier`, `RoyalCalendar`.
+  `CalamityLedger`, `TownCrier`, `RoyalCalendar`.
 - Keep tests in `dev.realmframework.test`; fixture kingdoms in isolated sibling packages.
 
 ### Interception seam
@@ -234,12 +234,16 @@ the internals.
 - `DragonAttack.fires(seed, signature, callIndex, probability)` is a pure function
   (FNV + SplitMix64). Sequential calls under one seed are sequence-deterministic;
   concurrent calls consume indices 0..N-1 exactly once (the multiset/count of decisions
-  is deterministic, assignment to requests follows scheduling).
-- Each proxied bean instance has its own `DragonAttackInterceptor` (and its own call
-  counters); each proxied prototype lookup wraps a fresh instance with fresh counters
-  starting at call #0.
+  is deterministic, assignment to requests follows scheduling). The math is unchanged in M4.
+- Each proxied bean instance has its own interceptor per calamity with independent call
+  counters keyed by `(calamity, method signature)`. Dragon hit indices are unaffected by
+  other calamities being declared on the same Guild.
+- Each proxied prototype lookup wraps a fresh instance with fresh counters starting at
+  call #0.
 - `realm.calamities.dragon-attack.probability` defaults to 0.05 and is read once at boot,
   captured into the interceptor. It is global per JVM (multiple realms capture at boot).
+- King's Madness delegates to the selected calamity's own interceptor with a Terminal
+  continuation; that interceptor uses its own independent call counters and ledger entries.
 - Flooding a test/example is done via that system property; restore it afterwards.
 
 ### Documentation sync
@@ -255,12 +259,13 @@ the internals.
   types, an ORM, transaction management, hot reload, an annotation processor, HTTP/2, its
   own TLS stack, a Spring-compatible API. Spring integration is not a current roadmap
   goal; do not add it (or re-open that non-goal) unless the roadmap is explicitly changed.
-- Module dependency direction: `realm-court → realm-guilds → realm-core`. `realm-test`
-  and `examples` depend on `realm-court` (guilds transitive).
-- Diagnostic codes include: `REALM-DI-001`–`009`, `REALM-CAL-001`–`003`,
-  `REALM-CFG-001`–`005`, `REALM-HTTP-001`–`007`, `REALM-EVT-001`–`002`,
+- Module dependency direction: `realm-court → realm-calamities → realm-core` and
+  `realm-court → realm-guilds → realm-core`. `realm-test` and `examples` depend on
+  `realm-court` (guilds and calamities transitive).
+- Diagnostic codes include: `REALM-DI-001`–`009`, `REALM-CAL-001`–`006`,
+  `REALM-CFG-001`–`006`, `REALM-HTTP-001`–`007`, `REALM-EVT-001`–`002`,
   `REALM-JOB-001`–`002`. All codes live in `DiagnosticCodes`; never rename or renumber.
-- Keep changes small and in the existing style; do not build M4+ features early.
+- Keep changes small and in the existing style; do not build M5+ features early.
 
 ## Workflow
 
