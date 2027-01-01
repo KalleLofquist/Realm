@@ -6,6 +6,7 @@ import dev.realmframework.core.RealmDispute;
 import dev.realmframework.core.diagnostics.DiagnosticCodes;
 import dev.realmframework.core.diagnostics.RealmDiagnostic;
 import dev.realmframework.core.diagnostics.Severity;
+import dev.realmframework.guard.ValidationPlan;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -40,12 +41,14 @@ public final class Route {
     private final Class<?>[] parameterTypes;
     private final int bodyParamIndex;
     private final List<QueryParamBinding> queryParamBindings;
+    private final ValidationPlan validationPlan;
 
     private Route(HttpMethod httpMethod, String pathPattern, List<Segment> segments,
                   List<String> variableNames, List<Integer> pathVariableIndices,
                   Object beanInstance, Method method,
                   Class<?>[] parameterTypes, int bodyParamIndex,
-                  List<QueryParamBinding> queryParamBindings) {
+                  List<QueryParamBinding> queryParamBindings,
+                  ValidationPlan validationPlan) {
         this.httpMethod = httpMethod;
         this.pathPattern = pathPattern;
         this.segments = segments;
@@ -56,6 +59,7 @@ public final class Route {
         this.parameterTypes = parameterTypes;
         this.bodyParamIndex = bodyParamIndex;
         this.queryParamBindings = queryParamBindings;
+        this.validationPlan = validationPlan;
     }
 
     public static Route create(HttpMethod httpMethod, String path, Object beanInstance, Method method) {
@@ -146,9 +150,32 @@ public final class Route {
         }
         // The first pathParamCount positional indices map one-to-one with variableNames.
         List<Integer> pathVariableIndices = List.copyOf(positionalIndices.subList(0, pathParamCount));
+        ValidationPlan validationPlan = ValidationPlan.compile(method,
+                validationLabels(parameters, variableNames, pathVariableIndices, queryParamBindings,
+                        bodyParamIndex));
         return new Route(httpMethod, path, List.copyOf(segments), List.copyOf(variableNames),
                 pathVariableIndices, beanInstance, method, parameterTypes, bodyParamIndex,
-                List.copyOf(queryParamBindings));
+                List.copyOf(queryParamBindings), validationPlan);
+    }
+
+    private static List<String> validationLabels(Parameter[] parameters, List<String> variableNames,
+                                                 List<Integer> pathVariableIndices,
+                                                 List<QueryParamBinding> queryParamBindings,
+                                                 int bodyParamIndex) {
+        String[] labels = new String[parameters.length];
+        for (int i = 0; i < parameters.length; i++) {
+            labels[i] = "parameter '" + parameters[i].getName() + "'";
+        }
+        for (int i = 0; i < variableNames.size(); i++) {
+            labels[pathVariableIndices.get(i)] = "path variable '" + variableNames.get(i) + "'";
+        }
+        for (QueryParamBinding binding : queryParamBindings) {
+            labels[binding.paramIndex()] = "query parameter '" + binding.name() + "'";
+        }
+        if (bodyParamIndex >= 0) {
+            labels[bodyParamIndex] = "request body";
+        }
+        return List.of(labels);
     }
 
     public HttpMethod httpMethod() {
@@ -190,6 +217,19 @@ public final class Route {
 
     public List<QueryParamBinding> queryParamBindings() {
         return queryParamBindings;
+    }
+
+    /** The compiled request validation plan for this route's parameters and JSON body. */
+    public ValidationPlan validationPlan() {
+        return validationPlan;
+    }
+
+    /**
+     * Validates bound route arguments against the compiled constraint plan, returning all
+     * violations in deterministic order (empty when valid).
+     */
+    public List<String> validateArguments(Object[] arguments) {
+        return validationPlan.validate(arguments);
     }
 
     boolean matches(String[] requestSegments, Map<String, String> outVariables) {

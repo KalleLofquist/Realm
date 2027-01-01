@@ -21,6 +21,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -140,6 +141,13 @@ public final class HttpDispatcher implements HttpRequestHandler {
                             "Invalid query parameter '" + binding.name() + "': " + e.getMessage());
                 }
             }
+        }
+
+        List<String> violations = route.validateArguments(args);
+        if (!violations.isEmpty()) {
+            return error(400, DiagnosticCodes.GUARD_VALIDATION_FAILED,
+                    "By order of the Royal Guard, the petition was refused: "
+                            + String.join("; ", violations) + ".", headers);
         }
 
         Object result;

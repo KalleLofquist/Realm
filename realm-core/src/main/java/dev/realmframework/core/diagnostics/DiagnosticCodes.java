@@ -43,6 +43,10 @@ public final class DiagnosticCodes {
     public static final String JOB_INVALID = "REALM-JOB-001";
     public static final String JOB_FAILED = "REALM-JOB-002";
 
+    public static final String GUARD_INVALID = "REALM-GUARD-001";
+    public static final String GUARD_VALIDATION_FAILED = "REALM-GUARD-002";
+    public static final String GUARD_INVALID_CONSTRAINT = "REALM-GUARD-003";
+
     private DiagnosticCodes() {
     }
 }
