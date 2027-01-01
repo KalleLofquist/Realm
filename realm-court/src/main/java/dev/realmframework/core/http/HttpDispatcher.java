@@ -15,6 +15,9 @@ import dev.realmframework.core.diagnostics.Severity;
 import dev.realmframework.core.spi.HttpRequest;
 import dev.realmframework.core.spi.HttpRequestHandler;
 import dev.realmframework.core.spi.HttpResponse;
+import dev.realmframework.guard.GuardRegistry;
+import dev.realmframework.guard.GuardRequest;
+import dev.realmframework.guard.GuardResponse;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -24,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Routes requests, binds parameters, invokes Guild methods and maps outcomes to JSON responses.
@@ -49,18 +53,31 @@ public final class HttpDispatcher implements HttpRequestHandler {
     private final ObjectMapper mapper;
     private final long seed;
     private final Diagnostics diagnostics;
+    private final GuardRegistry guards;
 
+    /**
+     * Creates a dispatcher with no Royal Guards: every matched route is invoked directly.
+     */
     public HttpDispatcher(Router router, ObjectMapper mapper, long seed, Diagnostics diagnostics) {
+        this(router, mapper, seed, diagnostics, GuardRegistry.empty());
+    }
+
+    /**
+     * Creates a dispatcher whose matched routes are wrapped by {@code guards} (in registry order)
+     * before binding, validation and invocation.
+     */
+    public HttpDispatcher(Router router, ObjectMapper mapper, long seed, Diagnostics diagnostics,
+                          GuardRegistry guards) {
         this.router = Objects.requireNonNull(router, "router");
         this.mapper = Objects.requireNonNull(mapper, "mapper");
         this.seed = seed;
         this.diagnostics = Objects.requireNonNull(diagnostics, "diagnostics");
+        this.guards = Objects.requireNonNull(guards, "guards");
     }
 
     @Override
     public HttpResponse handle(HttpRequest request) {
-        Map<String, String> headers = new LinkedHashMap<>();
-        headers.put(SEED_HEADER, Long.toString(seed));
+        Map<String, String> headers = newHeaders();
         try {
             if (request.body() != null && request.body().length > MAX_BODY) {
                 return error(413, DiagnosticCodes.HTTP_PAYLOAD_TOO_LARGE,
@@ -91,10 +108,66 @@ public final class HttpDispatcher implements HttpRequestHandler {
                 return error(400, DiagnosticCodes.HTTP_BAD_REQUEST,
                         "Malformed percent-encoding in request path " + request.path() + ".", headers);
             case FOUND:
-                return invokeRoute(request, match.route(), match.pathVariables(), headers);
+                if (guards.isEmpty()) {
+                    return invokeRoute(request, match.route(), match.pathVariables(), headers);
+                }
+                return invokeGuardedRoute(request, match.route(), match.pathVariables(), headers);
             default:
                 throw new IllegalStateException("Unhandled match status " + match.status());
         }
+    }
+
+    /**
+     * Runs the registered Royal Guard chain around the route pipeline for a matched route.
+     * Guards do not run for unmatched methods/paths, malformed paths or oversized bodies.
+     */
+    private HttpResponse invokeGuardedRoute(HttpRequest request, Route route,
+                                            Map<String, String> pathVariables, Map<String, String> headers) {
+        GuardRequest guardRequest = new GuardRequest(
+                request.method(), request.path(), request.rawQuery(), request.headers(), request.body(),
+                route.pathPattern(), route.httpMethod().name(), route.method());
+        Supplier<GuardResponse> downstream = () -> invokeDownstream(request, route, pathVariables);
+        GuardResponse guarded;
+        try {
+            guarded = guards.execute(guardRequest, downstream);
+        } catch (HttpRoyalDispute dispute) {
+            return error(dispute.statusCode(), dispute.code(), dispute.getMessage(), headers);
+        } catch (RealmDispute dispute) {
+            diagnostics.emit(dispute.diagnostic());
+            return error(500, dispute.diagnostic().code(), dispute.diagnostic().medieval(), headers);
+        }
+        Map<String, String> finalHeaders = new LinkedHashMap<>(guarded.headers());
+        finalHeaders.put(SEED_HEADER, Long.toString(seed));
+        return new HttpResponse(guarded.status(), finalHeaders, guarded.body());
+    }
+
+    /**
+     * The guarded pipeline's downstream: binds path/body/query arguments, validates, invokes the
+     * decree and maps outcomes to a {@link GuardResponse}. Binding and unexpected failures are
+     * mapped here (not thrown) so guards observe the final response and calmer calamity headers.
+     */
+    private GuardResponse invokeDownstream(HttpRequest request, Route route,
+                                           Map<String, String> pathVariables) {
+        try {
+            return toGuardResponse(invokeRoute(request, route, pathVariables, newHeaders()));
+        } catch (BadRequestException e) {
+            return toGuardResponse(error(400, DiagnosticCodes.HTTP_BAD_REQUEST,
+                    e.getMessage(), newHeaders()));
+        } catch (RuntimeException e) {
+            emitInternalError(request, e, route);
+            return toGuardResponse(error(500, DiagnosticCodes.HTTP_INTERNAL_ERROR,
+                    "The Royal Court failed to fulfill the decree.", newHeaders()));
+        }
+    }
+
+    private static GuardResponse toGuardResponse(HttpResponse response) {
+        return new GuardResponse(response.status(), response.headers(), response.body());
+    }
+
+    private Map<String, String> newHeaders() {
+        Map<String, String> fresh = new LinkedHashMap<>();
+        fresh.put(SEED_HEADER, Long.toString(seed));
+        return fresh;
     }
 
     private HttpResponse invokeRoute(HttpRequest request, Route route, Map<String, String> pathVariables,

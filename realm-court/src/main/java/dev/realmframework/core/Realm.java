@@ -20,6 +20,8 @@ import dev.realmframework.core.internal.RealmRuntime;
 import dev.realmframework.core.scan.ClassGraphScanner;
 import dev.realmframework.core.spi.ClassScanner;
 import dev.realmframework.core.spi.HttpTransport;
+import dev.realmframework.guard.GuardRegistry;
+import dev.realmframework.guard.RoyalGuardRegistrar;
 import dev.realmframework.guilds.RoyalCalendar;
 import dev.realmframework.guilds.RoyalCalendarRegistrar;
 import dev.realmframework.guilds.TownCrier;
@@ -176,8 +178,10 @@ public final class Realm {
 
         HttpTransport transport = null;
         try {
+            GuardRegistry guards = RoyalGuardRegistrar.register(container);
             Router router = RouteRegistrar.buildRouter(container);
-            HttpDispatcher dispatcher = new HttpDispatcher(router, new ObjectMapper(), config.seed, diagnostics);
+            HttpDispatcher dispatcher = new HttpDispatcher(router, new ObjectMapper(), config.seed,
+                    diagnostics, guards);
 
             // Only report dragon targets for beans that were actually wrapped by the proxy.
             List<String> dragonTargets = new ArrayList<>();
