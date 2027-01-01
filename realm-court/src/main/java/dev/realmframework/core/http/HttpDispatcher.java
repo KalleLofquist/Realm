@@ -3,6 +3,7 @@ package dev.realmframework.core.http;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.realmframework.core.BanditRaidException;
+import dev.realmframework.core.CalamityLedger;
 import dev.realmframework.core.DragonAttackException;
 import dev.realmframework.core.FamineException;
 import dev.realmframework.core.HttpRoyalDispute;
@@ -18,6 +19,8 @@ import dev.realmframework.core.spi.HttpResponse;
 import dev.realmframework.guard.GuardRegistry;
 import dev.realmframework.guard.GuardRequest;
 import dev.realmframework.guard.GuardResponse;
+import dev.realmframework.guard.GuardSettings;
+import dev.realmframework.guard.RealmMetrics;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -25,6 +28,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -37,10 +41,19 @@ public final class HttpDispatcher implements HttpRequestHandler {
     public static final String SEED_HEADER = "X-Realm-Seed";
     public static final String CALAMITY_HEADER = "X-Realm-Calamity";
     private static final String JSON_CONTENT_TYPE = "application/json; charset=utf-8";
+    private static final String HEALTH_PATH = "/realm/health";
+    private static final String METRICS_PATH = "/realm/metrics";
     /** Maximum request body size accepted; the transport reads this same limit. */
     static final int MAX_BODY = 1024 * 1024;
 
     private record ApiError(String code, String message) {
+    }
+
+    private record HealthBody(String status, String kingdom, long seed) {
+    }
+
+    /** A dispatcher result together with the stable route label used for request metrics. */
+    private record Handled(HttpResponse response, String routeLabel) {
     }
 
     private static final class BadRequestException extends RuntimeException {
@@ -49,14 +62,44 @@ public final class HttpDispatcher implements HttpRequestHandler {
         }
     }
 
+    private static final CalamityLedger EMPTY_LEDGER = new CalamityLedger() {
+        @Override
+        public List<CalamityLedger.Entry> entries() {
+            return List.of();
+        }
+
+        @Override
+        public int count() {
+            return 0;
+        }
+
+        @Override
+        public int capacity() {
+            return 0;
+        }
+
+        @Override
+        public long overflowCount() {
+            return 0L;
+        }
+
+        @Override
+        public void clear() {
+        }
+    };
+
     private final Router router;
     private final ObjectMapper mapper;
     private final long seed;
     private final Diagnostics diagnostics;
     private final GuardRegistry guards;
+    private final GuardSettings settings;
+    private final RealmMetrics metrics;
+    private final String kingdomName;
 
     /**
-     * Creates a dispatcher with no Royal Guards: every matched route is invoked directly.
+     * Creates a dispatcher with no Royal Guards and the built-in health and metrics endpoints
+     * disabled: every matched route is invoked directly.
      */
     public HttpDispatcher(Router router, ObjectMapper mapper, long seed, Diagnostics diagnostics) {
         this(router, mapper, seed, diagnostics, GuardRegistry.empty());
@@ -64,56 +107,170 @@ public final class HttpDispatcher implements HttpRequestHandler {
 
     /**
      * Creates a dispatcher whose matched routes are wrapped by {@code guards} (in registry order)
-     * before binding, validation and invocation.
+     * before binding, validation and invocation, with the built-in health and metrics endpoints
+     * disabled.
      */
     public HttpDispatcher(Router router, ObjectMapper mapper, long seed, Diagnostics diagnostics,
                           GuardRegistry guards) {
+        this(router, mapper, seed, diagnostics, guards, GuardSettings.disabled(),
+                new RealmMetrics(EMPTY_LEDGER), "");
+    }
+
+    /**
+     * Creates the full dispatcher used by {@code Realm}: guarded routes plus the built-in health
+     * and metrics endpoints governed by {@code settings} and recorded into {@code metrics}.
+     *
+     * @param kingdomName the simple name of the kingdom reported by the health endpoint
+     */
+    public HttpDispatcher(Router router, ObjectMapper mapper, long seed, Diagnostics diagnostics,
+                          GuardRegistry guards, GuardSettings settings, RealmMetrics metrics,
+                          String kingdomName) {
         this.router = Objects.requireNonNull(router, "router");
         this.mapper = Objects.requireNonNull(mapper, "mapper");
         this.seed = seed;
         this.diagnostics = Objects.requireNonNull(diagnostics, "diagnostics");
         this.guards = Objects.requireNonNull(guards, "guards");
+        this.settings = Objects.requireNonNull(settings, "settings");
+        this.metrics = Objects.requireNonNull(metrics, "metrics");
+        this.kingdomName = kingdomName == null ? "" : kingdomName;
     }
 
     @Override
     public HttpResponse handle(HttpRequest request) {
         Map<String, String> headers = newHeaders();
+        Handled handled;
         try {
             if (request.body() != null && request.body().length > MAX_BODY) {
-                return error(413, DiagnosticCodes.HTTP_PAYLOAD_TOO_LARGE,
-                        "Request body exceeds the 1 MiB limit.", headers);
+                handled = new Handled(error(413, DiagnosticCodes.HTTP_PAYLOAD_TOO_LARGE,
+                        "Request body exceeds the 1 MiB limit.", headers), RealmMetrics.UNMATCHED_ROUTE);
+            } else {
+                handled = dispatch(request, headers);
             }
-            return dispatch(request, headers);
         } catch (BadRequestException e) {
-            return error(400, DiagnosticCodes.HTTP_BAD_REQUEST, e.getMessage(), headers);
+            handled = new Handled(error(400, DiagnosticCodes.HTTP_BAD_REQUEST, e.getMessage(), headers),
+                    RealmMetrics.UNMATCHED_ROUTE);
         } catch (Throwable t) {
             emitInternalError(request, t, null);
-            return error(500, DiagnosticCodes.HTTP_INTERNAL_ERROR,
-                    "The Royal Court failed to fulfill the decree.", headers);
+            handled = new Handled(error(500, DiagnosticCodes.HTTP_INTERNAL_ERROR,
+                    "The Royal Court failed to fulfill the decree.", headers), RealmMetrics.UNMATCHED_ROUTE);
         }
+        metrics.record(request.method(), handled.routeLabel(), handled.response().status());
+        return handled.response();
     }
 
-    private HttpResponse dispatch(HttpRequest request, Map<String, String> headers) {
+    private Handled dispatch(HttpRequest request, Map<String, String> headers) {
+        Handled builtIn = dispatchBuiltIn(request, headers);
+        if (builtIn != null) {
+            return builtIn;
+        }
         Router.Match match = router.match(request.method(), request.path());
         switch (match.status()) {
             case NOT_FOUND:
-                return error(404, DiagnosticCodes.HTTP_NOT_FOUND,
-                        "No royal decree answers to " + request.method() + " " + request.path() + ".", headers);
+                return new Handled(error(404, DiagnosticCodes.HTTP_NOT_FOUND,
+                        "No royal decree answers to " + request.method() + " " + request.path() + ".", headers),
+                        RealmMetrics.UNMATCHED_ROUTE);
             case METHOD_NOT_ALLOWED: {
                 headers.put("Allow", String.join(", ", match.allowedMethods()));
-                return error(405, DiagnosticCodes.HTTP_METHOD_NOT_ALLOWED,
-                        "The decree at " + request.path() + " does not permit " + request.method() + ".", headers);
+                return new Handled(error(405, DiagnosticCodes.HTTP_METHOD_NOT_ALLOWED,
+                        "The decree at " + request.path() + " does not permit " + request.method() + ".", headers),
+                        RealmMetrics.UNMATCHED_ROUTE);
             }
             case BAD_REQUEST:
-                return error(400, DiagnosticCodes.HTTP_BAD_REQUEST,
-                        "Malformed percent-encoding in request path " + request.path() + ".", headers);
+                return new Handled(error(400, DiagnosticCodes.HTTP_BAD_REQUEST,
+                        "Malformed percent-encoding in request path " + request.path() + ".", headers),
+                        RealmMetrics.UNMATCHED_ROUTE);
             case FOUND:
-                if (guards.isEmpty()) {
-                    return invokeRoute(request, match.route(), match.pathVariables(), headers);
-                }
-                return invokeGuardedRoute(request, match.route(), match.pathVariables(), headers);
+                return dispatchMatched(request, match, headers);
             default:
                 throw new IllegalStateException("Unhandled match status " + match.status());
+        }
+    }
+
+    /**
+     * Serves the reserved built-in framework endpoints before user route matching, bypassing user
+     * guards, request validation and calamity interception. Returns {@code null} when the request
+     * is not for an enabled built-in endpoint, so normal routing applies.
+     */
+    private Handled dispatchBuiltIn(HttpRequest request, Map<String, String> headers) {
+        String path = request.path();
+        boolean health = HEALTH_PATH.equals(path);
+        if (!health && !METRICS_PATH.equals(path)) {
+            return null;
+        }
+        if (health) {
+            if (!settings.healthEnabled()) {
+                return null;
+            }
+            if (!isGet(request.method())) {
+                return builtInMethodNotAllowed(request, path, headers);
+            }
+            return new Handled(healthResponse(headers), builtInRouteLabel(request.method(), path));
+        }
+        if (!settings.metricsEnabled()) {
+            return null;
+        }
+        if (!isGet(request.method())) {
+            return builtInMethodNotAllowed(request, path, headers);
+        }
+        return new Handled(metricsResponse(headers), builtInRouteLabel(request.method(), path));
+    }
+
+    private Handled builtInMethodNotAllowed(HttpRequest request, String path, Map<String, String> headers) {
+        headers.put("Allow", "GET");
+        return new Handled(error(405, DiagnosticCodes.HTTP_METHOD_NOT_ALLOWED,
+                "The royal endpoint at " + path + " does not permit " + request.method() + ".", headers),
+                builtInRouteLabel(request.method(), path));
+    }
+
+    private static boolean isGet(String method) {
+        return "GET".equalsIgnoreCase(method);
+    }
+
+    private static String builtInRouteLabel(String method, String path) {
+        String normalized = method == null ? "" : method.trim().toUpperCase(Locale.ROOT);
+        return (normalized.isEmpty() ? "UNKNOWN" : normalized) + " " + path;
+    }
+
+    private HttpResponse healthResponse(Map<String, String> headers) {
+        headers.put("Content-Type", JSON_CONTENT_TYPE);
+        byte[] body;
+        try {
+            body = mapper.writeValueAsBytes(new HealthBody("UP", kingdomName, seed));
+        } catch (JsonProcessingException e) {
+            body = ("{\"status\":\"UP\",\"kingdom\":\"\",\"seed\":" + seed + "}")
+                    .getBytes(StandardCharsets.UTF_8);
+        }
+        return new HttpResponse(200, headers, body);
+    }
+
+    private HttpResponse metricsResponse(Map<String, String> headers) {
+        headers.put("Content-Type", JSON_CONTENT_TYPE);
+        byte[] body;
+        try {
+            // Snapshot before the dispatcher records this metrics request itself.
+            body = mapper.writeValueAsBytes(metrics.snapshot());
+        } catch (JsonProcessingException e) {
+            body = ("{\"code\":\"" + DiagnosticCodes.HTTP_INTERNAL_ERROR
+                    + "\",\"message\":\"The Royal Court could not inscribe the metrics.\"}")
+                    .getBytes(StandardCharsets.UTF_8);
+        }
+        return new HttpResponse(200, headers, body);
+    }
+
+    private Handled dispatchMatched(HttpRequest request, Router.Match match, Map<String, String> headers) {
+        Route route = match.route();
+        String routeLabel = route.httpMethod().name() + " " + route.pathPattern();
+        try {
+            HttpResponse response = guards.isEmpty()
+                    ? invokeRoute(request, route, match.pathVariables(), headers)
+                    : invokeGuardedRoute(request, route, match.pathVariables(), headers);
+            return new Handled(response, routeLabel);
+        } catch (BadRequestException e) {
+            return new Handled(error(400, DiagnosticCodes.HTTP_BAD_REQUEST, e.getMessage(), headers), routeLabel);
+        } catch (Throwable t) {
+            emitInternalError(request, t, null);
+            return new Handled(error(500, DiagnosticCodes.HTTP_INTERNAL_ERROR,
+                    "The Royal Court failed to fulfill the decree.", headers), routeLabel);
         }
     }
 
